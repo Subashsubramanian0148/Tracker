@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DesignFlow — prototype</title>
+<style>
+  :root{--ink:#1c1b1f;--soft:#55525c;--muted:#8a8791;--line:#e7e5ea;--bg:#f6f5f8;--card:#fff;--amber:#d97706;--amberbg:#fef3e2;--red:#dc2626;--brand:#5b4bd6;--brandbg:#efedfc}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+  header{display:flex;align-items:center;gap:24px;padding:14px 28px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  .logo{font-weight:700;display:flex;gap:8px;align-items:center}.logo i{width:22px;height:22px;border-radius:7px;background:var(--brand);display:inline-block}
+  nav{display:flex;gap:4px;margin-left:auto}
+  nav button{border:0;background:none;padding:8px 14px;border-radius:10px;font:inherit;color:var(--soft);cursor:pointer}
+  nav button.on{background:var(--brandbg);color:var(--brand);font-weight:600}
+  main{max-width:980px;margin:0 auto;padding:28px}
+  .head{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+  h1{font-size:22px;margin:0;font-weight:650}
+  .sub{color:var(--muted);font-size:13px}
+  .link{color:var(--brand);background:none;border:0;font:inherit;cursor:pointer;padding:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 20px 14px;margin-top:20px}
+  .sec{display:flex;justify-content:space-between;align-items:center;margin:14px 0 4px}
+  .label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .group{font-size:13px;color:var(--soft);font-weight:600;margin:14px 0 2px}
+  .row{display:grid;grid-template-columns:1fr 170px 56px 1fr;gap:12px;align-items:center;padding:9px 8px;border-radius:10px;cursor:pointer}
+  .row:hover{background:var(--bg)}
+  .chip{justify-self:end;font-weight:650;font-variant-numeric:tabular-nums;padding:2px 8px;border-radius:8px;font-size:13px}
+  .chip.stall{background:var(--amberbg);color:var(--amber)}.chip.ok{color:var(--muted)}
+  .tag{font-size:11px;background:var(--brandbg);color:var(--brand);border-radius:6px;padding:1px 6px;margin-left:6px}
+  .why{font-size:12px;color:var(--soft)}.likely{color:var(--muted);font-style:italic}
+  .person{display:grid;grid-template-columns:20px 170px 1fr 56px 70px;gap:12px;align-items:center;padding:9px 8px;border-radius:10px;cursor:pointer}
+  .person:hover{background:var(--bg)}.caret{color:var(--muted);transition:transform .2s}.open .caret{transform:rotate(90deg)}
+  .sub-items{display:none;padding-left:202px}.open+.sub-items{display:block}
+  .sub-items div{display:grid;grid-template-columns:1fr 56px 70px;gap:12px;padding:5px 8px}
+  .n{color:var(--muted);text-align:right;font-size:13px}
+  .total{text-align:right;color:var(--muted);font-size:13px;padding:8px}
+  select,.btn{font:inherit;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 12px;cursor:pointer}
+  .btn.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .drawer{position:fixed;inset:0;background:rgb(0 0 0/.25);display:none;z-index:10}
+  .drawer.show{display:block}
+  .panel{position:absolute;right:0;top:0;bottom:0;width:380px;background:var(--card);padding:24px;box-shadow:-8px 0 30px rgb(0 0 0/.1);animation:in .25s ease}
+  @keyframes in{from{transform:translateX(30px);opacity:0}}
+  .panel .it{padding:10px 0;border-bottom:1px solid var(--line)}
+  .page{display:none}.page.on{display:block;animation:fade .3s}@keyframes fade{from{opacity:0}}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th{text-align:left;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:600;padding:8px}
+  td{padding:10px 8px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+  td a{color:var(--ink);text-decoration:underline dotted;cursor:pointer}
+  .bar{height:10px;background:repeating-linear-gradient(90deg,var(--amber) 0 2px,transparent 2px 5px);border-radius:2px}
+  .facts{display:grid;grid-template-columns:110px 1fr;gap:8px 16px;margin-top:18px}
+  .facts dt{color:var(--muted)}.facts dd{margin:0}
+  .foot{color:var(--muted);font-size:12px;margin-top:16px}
+  .ado{max-width:560px;margin:20px auto;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .ado .bar2{background:#0078d4;color:#fff;padding:10px 16px;font-size:13px}
+  .ado .body{padding:18px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+  .chips button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font:inherit;cursor:pointer}
+  .chips button.sel{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .chips button.likely{border-color:var(--brand);border-style:dashed}
+  input[type=text]{width:100%;font:inherit;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .note{background:var(--bg);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--soft);margin-top:12px}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;display:none}
+  .defs{font-size:13px;color:var(--soft)}.defs b{color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i></i>DesignFlow</div>
+  <span class="sub">All projects ▾</span>
+  <nav>
+    <button data-go="home" class="on">Home</button>
+    <button data-go="report">Slip report</button>
+    <button data-go="ado">Status reason (in Azure DevOps)</button>
+  </nav>
+</header>
+
+<main>
+  <!-- HOME -->
+  <section class="page on" id="home">
+    <div class="head">
+      <h1>5 items stalled · 2 waiting on BA · 2 cause not recorded</h1>
+    </div>
+    <div class="sub">31 open items · Synced 4 min ago · <button class="link" data-defs>How we count</button></div>
+
+    <div class="card">
+      <div class="sec"><span class="label">Stalled work · 4+ working days, by cause</span>
+        <label class="sub"><input type="checkbox" id="oldest"> Oldest first</label></div>
+      <div id="stalled"></div>
+    </div>
+
+    <div class="card">
+      <div class="sec"><span class="label">Team · A–Z · longest-waiting item shown</span></div>
+      <div id="team"></div>
+      <div class="total">total 31 open items</div>
+    </div>
+  </section>
+
+  <!-- REPORT -->
+  <section class="page" id="report">
+    <div class="head">
+      <h1>Slip report</h1>
+      <select id="period"><option>This quarter</option><option>Last quarter</option><option>Last 30 days</option></select>
+      <span style="margin-left:auto;display:flex;gap:8px">
+        <button class="btn" data-defs>How we count</button>
+        <button class="btn" id="csv">CSV</button>
+        <button class="btn primary" id="copy">Copy summary</button>
+      </span>
+    </div>
+    <div class="card">
+      <h2 style="font-size:18px;margin:14px 0 2px">15 items slipped this quarter · 114 days waiting in total</h2>
+      <div class="sub">Slip = stalled 4+ working days without an update (target dates not recorded)</div>
+      <table>
+        <thead><tr><th>Cause group</th><th>Items</th><th>Still open</th><th>Days waiting</th><th style="width:40%"></th></tr></thead>
+        <tbody id="causes"></tbody>
+      </table>
+      <dl class="facts">
+        <dt>Throughput</dt><dd><a>17 finished</a> this quarter · <a>31 open</a> now</dd>
+        <dt>AI share</dt><dd><a>14 of 48</a> items in progress this quarter (29%) were AI design · <a>AI not set: 3</a></dd>
+        <dt>Load</dt><dd>48 items in progress this quarter · 8 people · 6.0 each</dd>
+      </dl>
+      <div class="foot">Causes are self-reported. Working days. Each item counted once (latest cause). Any real update restarts days waiting; "still waiting" comments don't. Every number links to its items in Azure DevOps.</div>
+    </div>
+  </section>
+
+  <!-- ADO STATUS REASON -->
+  <section class="page" id="ado">
+    <div class="ado">
+      <div class="bar2">Azure DevOps · User Story 4127 · Disbursement Report</div>
+      <div class="body">
+        <div class="note" style="margin:0 0 14px">💬 <b>DesignFlow bot:</b> @Karpagam is this paused? Pick a reason below. <button class="link" id="mute">Don't ask again on this item</button></div>
+        <div class="label">Status reason</div>
+        <div style="margin-top:6px">No update for 16 working days. What's holding it?</div>
+        <div class="chips" id="chips"></div>
+        <div class="sub" id="likely">Likely from your comment: <b>Waiting on BA</b> — tap to confirm</div>
+        <div style="margin-top:12px"><input type="text" id="line" placeholder="One line (optional)"></div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
+          <button class="btn primary" id="save">Save</button>
+          <button class="link" id="sees">What your manager sees</button>
+        </div>
+        <div class="note" id="seesText" style="display:none">Your manager sees each of your open items with days waiting, and the reason you picked or a grey "Likely" guess. They don't see how often you were asked. No scores, no hours, no ranking.</div>
+        <div class="note" id="saved" style="display:none">Saved. Saving a reason doesn't restart the clock; it clears when the item moves again.</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="drawer" id="drawer"><div class="panel" id="panel"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const stalled=[
+  {g:'Upstream — waiting on BA',t:'AI_Data_Dashboard',ai:1,p:'Subash S',d:27},
+  {g:'Upstream — waiting on BA',t:'Redemption Fee Search',p:'Karpagam S.',d:12},
+  {g:'Upstream — waiting on review',t:'AI-First Design',ai:1,p:'Arunvijayan S',d:14},
+  {g:'Cause not recorded',t:'Disbursement Report',p:'Karpagam S.',d:16,why:'Awaiting reason',likely:'Likely: waiting on BA (unconfirmed)'},
+  {g:'Cause not recorded',t:'Fee Disbursement API',p:'Karpagam S.',d:6,why:'Awaiting reason'},
+];
+const team=[
+  ['Arunvijayan S',[['AI-First Design',14,1],['Moodboard',1]]],
+  ['Hari K',[]],
+  ['Karpagam S.',[['Disbursement Report',16],['Redemption Fee Search',12],['Fee Disbursement API',6],['Report filters',1]]],
+  ['Meena T',[['Onboarding flow',3],['Settings page',2],['Icons set',1]],'On leave until 9 Dec'],
+  ['Priya R',[['Login revamp',1],['Forgot password',1],['Profile',1],['Empty states',0],['Toasts',0]]],
+  ['Senthilkumar V',[['Fund Confirmation Report',2],['Fund list',2],['Filters',1],['Export',1],['Charts',0],['Table',0]]],
+  ['Subash S',[['AI_Data_Dashboard',27,1],['Prompt library',2],['Help centre',1],['Tokens',0]]],
+  ['Vairoshini S',[['Core 3.0 - PPT',2],['Deck theme',2],['Cover art',1],['Charts',1],['Icons',0],['Handoff',0]]],
+];
+// pad Hari to 1 open so totals = 31
+team[1][1]=[['Atlas – Search results',2]];
+const chip=d=>`<span class="chip ${d>=4?'stall':'ok'}">${d}d</span>`;
+const ai=x=>x?'<span class="tag">AI</span>':'';
+
+function renderStalled(){
+  const oldest=document.getElementById('oldest').checked;
+  let h='';
+  if(oldest){
+    [...stalled].sort((a,b)=>b.d-a.d).forEach(s=>h+=row(s,true));
+  }else{
+    let g='';[...stalled].sort((a,b)=>{const r=g=>g.startsWith('Cause')?1:0;return r(a.g)-r(b.g)||a.g.localeCompare(b.g)||a.t.localeCompare(b.t)}).forEach(s=>{
+      if(s.g!==g){g=s.g;h+=`<div class="group">${g}</div>`}h+=row(s)});
+  }
+  document.getElementById('stalled').innerHTML=h;
+  document.querySelectorAll('#stalled .row').forEach(r=>r.onclick=()=>openPerson(r.dataset.p));
+}
+function row(s,showGroup){
+  const why=s.why?`<span class="why" style="color:var(--red)">${s.why}</span>${s.likely?` · <span class="likely">${s.likely}</span>`:''}`:`<span class="why">${showGroup?s.g:''}</span>`;
+  return `<div class="row" data-p="${s.p}"><span>${s.t}${ai(s.ai)}</span><span class="sub">${s.p}</span>${chip(s.d)}<span>${why}</span></div>`;
+}
+function renderTeam(){
+  document.getElementById('team').innerHTML=team.map(([n,items,leave])=>{
+    const top=items[0];
+    const label=leave?`<span class="why">${leave} (their reason)</span>`:top?`${top[0]}${ai(top[2])}`:'<span class="sub">No open items</span>';
+    return `<div class="person" data-n="${n}"><span class="caret">▸</span><b style="font-weight:550">${n}</b><span>${label}</span>${top?chip(top[1]):'<span></span>'}<span class="n">${items.length} open</span></div>
+    <div class="sub-items">${items.slice(1).map(i=>`<div><span>${i[0]}${ai(i[2])}</span>${chip(i[1])}<span></span></div>`).join('')}</div>`;
+  }).join('');
+  document.querySelectorAll('.person').forEach(p=>{
+    p.onclick=e=>{ if(e.target.tagName==='B') return openPerson(p.dataset.n); p.classList.toggle('open') };
+  });
+}
+function openPerson(n){
+  const t=team.find(x=>x[0]===n);const items=t?t[1]:[];
+  const why=title=>{const s=stalled.find(x=>x.t===title);return s?(s.why?`${s.why}${s.likely?' · <span class="likely">'+s.likely+'</span>':''}`:s.g.replace('Upstream — ','')):''};
+  document.getElementById('panel').innerHTML=`<div style="display:flex;justify-content:space-between"><h2 style="margin:0;font-size:18px">${n}</h2><button class="link" onclick="closeD()">✕</button></div>
+   <div class="sub">${items.length} open</div>${items.map(i=>`<div class="it"><div style="display:flex;justify-content:space-between"><span>${i[0]}${ai(i[2])}</span>${chip(i[1])}</div><div class="why">${why(i[0])}</div></div>`).join('')}
+   <p><button class="btn">Open all in Azure DevOps ↗</button></p>`;
+  document.getElementById('drawer').classList.add('show');
+}
+function closeD(){document.getElementById('drawer').classList.remove('show')}
+document.getElementById('drawer').onclick=e=>{if(e.target.id==='drawer')closeD()};
+
+function showDefs(){
+  document.getElementById('panel').innerHTML=`<div style="display:flex;justify-content:space-between"><h2 style="margin:0;font-size:18px">How we count</h2><button class="link" onclick="closeD()">✕</button></div>
+  <div class="defs">
+  <p><b>Update:</b> a state change, a human comment, or an edit to title, description, assignee or child tasks. Bot comments, sync changes, saving a Status reason and "still waiting" comments don't count.</p>
+  <p><b>Days waiting:</b> working days (Mon–Fri, minus team holidays) since the last update.</p>
+  <p><b>Stalled:</b> an In Progress item with 4+ days waiting.</p>
+  <p><b>Slip:</b> an item that stalled at least once in the period. Target dates aren't recorded, so a stall is how this team counts a slip.</p>
+  <p><b>Several stalls, one item:</b> counted once, under its latest cause.</p>
+  <p><b>AI share:</b> AI design items ÷ items in progress at any time in the period. Items with the AI field not set count as non-AI and are shown.</p>
+  <p><b>Sync:</b> every 15 minutes.</p></div>`;
+  document.getElementById('drawer').classList.add('show');
+}
+document.querySelectorAll('[data-defs]').forEach(b=>b.onclick=showDefs);
+
+const causes=[['Upstream',9,3,70,'BA 6 · review 2 · dev 1'],['Capacity',3,0,18],['Still working',1,0,4],['Cause not recorded',2,2,22]];
+document.getElementById('causes').innerHTML=causes.map(c=>`<tr><td>${c[0]}${c[4]?`<div class="sub">${c[4]}</div>`:''}</td><td><a>${c[1]}</a></td><td><a>${c[2]}</a></td><td><a>${c[3]}</a></td><td><div class="bar" style="width:${c[3]/70*100}%"></div></td></tr>`).join('')+
+ `<tr><td><b>Total</b></td><td><b>15</b></td><td><b>5</b></td><td><b>114</b></td><td></td></tr>`;
+
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',2200)}
+const summary="This quarter 15 design items slipped (we count a slip as 4+ working days with no update, because target dates aren't recorded): 114 working days waiting in total; 5 are still stalled today. Upstream: 9 items, 70 days (waiting on BA 6, review 2, dev 1). Capacity: 3 items, 18 days. Still working: 1 item, 4 days. Cause not recorded: 2 items, 22 days. We finished 17 items; 48 items were in progress across 8 people (6.0 each). AI design was 14 of 48 items (29%; 3 items have the AI field not set).";
+document.getElementById('copy').onclick=()=>{navigator.clipboard?.writeText(summary).catch(()=>{});toast('Summary copied')};
+document.getElementById('csv').onclick=()=>toast('CSV downloaded (prototype)');
+document.getElementById('period').onchange=e=>toast(`${e.target.value}: numbers are worked out from history (prototype shows this quarter)`);
+
+const reasons=['Waiting on BA','Waiting on dev','Waiting on review','Unclear requirements','Pulled to other work','On leave','Still working','Other…'];
+let pick=null;
+function renderChips(){
+  document.getElementById('chips').innerHTML=reasons.map(r=>`<button class="${r===pick?'sel':''} ${!pick&&r==='Waiting on BA'?'likely':''}">${r}</button>`).join('');
+  document.querySelectorAll('#chips button').forEach(b=>b.onclick=()=>{pick=b.textContent;renderChips();
+    document.getElementById('line').placeholder=pick==='Other…'?'One line (required)':'One line (optional)';
+    document.getElementById('saved').style.display='none'});
+}
+document.getElementById('save').onclick=()=>{
+  if(!pick) return toast('Pick a reason first');
+  if(pick==='Other…'&&!document.getElementById('line').value.trim()) return toast('Add one line for "Other"');
+  document.getElementById('saved').style.display='block';
+};
+document.getElementById('likely').onclick=()=>{pick='Waiting on BA';renderChips()};
+document.getElementById('sees').onclick=()=>{const s=document.getElementById('seesText');s.style.display=s.style.display==='none'?'block':'none'};
+document.getElementById('mute').onclick=()=>toast("OK, we won't ask again on this item");
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id===b.dataset.go));
+});
+document.getElementById('oldest').onchange=renderStalled;
+renderStalled();renderTeam();renderChips();
+</script>
+</body>
+</html>

@@ -274,6 +274,10 @@ export interface WorkItemDetail extends WorkItemSummary {
 export const dismissDelayBody = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
 export type DismissDelayBody = z.infer<typeof dismissDelayBody>;
 
+/** Facts about the team's work, written by the Overview page, for the AI team summary. */
+export const teamSummaryBody = z.object({ facts: z.string().trim().min(10).max(8000) }).strict();
+export type TeamSummaryBody = z.infer<typeof teamSummaryBody>;
+
 export const COMMENT_SIGNALS = ['REOPEN', 'BLOCKED', 'UNBLOCKED', 'DONE'] as const;
 export type CommentSignal = (typeof COMMENT_SIGNALS)[number];
 
@@ -645,6 +649,24 @@ export interface ApiHealth {
 // ---------------------------------------------------------------------------
 // AI summary
 // ---------------------------------------------------------------------------
+
+/** AI summary of the whole team's work, in plain words for a manager. */
+export interface TeamAiSummary {
+  /** One line: is the team OK or not. */
+  headline: string;
+  /** Up to 3 things to do today, most urgent first, each naming a person or task. */
+  actions: string[];
+  /** Why work is stuck: recorded reasons, or likely ones marked as guesses. */
+  why: string;
+  /** Who is overloaded and who has room. */
+  load: string;
+  /** Better or worse than last month. */
+  trend: string;
+  /** One line the manager can send to leadership (the headcount case). */
+  upward: string;
+  model: string;
+  generatedAt: string;
+}
 
 export interface WorkItemAiSummary {
   /** One or two sentences: where the story stands right now. */

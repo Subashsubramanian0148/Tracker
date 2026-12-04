@@ -2,6 +2,7 @@ import type {
   CreateDelayReasonBody,
   DelayReason,
   Paged,
+  TeamAiSummary,
   WorkItemAiSummary,
   WorkItemDetail,
   WorkItemSummary,
@@ -134,5 +135,13 @@ export function useAiSummary(projectId: string, workItemId: number) {
         `/projects/${seg(projectId)}/work-items/${seg(workItemId)}/summary`,
         {},
       ),
+  });
+}
+
+/** Asks for an AI summary of the team's work, from the facts shown on the Overview page. */
+export function useTeamSummary(projectId: string) {
+  return useMutation({
+    mutationFn: (facts: string) =>
+      api.post<TeamAiSummary>(`/projects/${seg(projectId)}/work-items/team-summary`, { facts }),
   });
 }

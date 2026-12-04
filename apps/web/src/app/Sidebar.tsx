@@ -4,27 +4,22 @@ import clsx from 'clsx';
 import {
   ChevronRight,
   Folder,
-  LayoutGrid,
-  Activity,
-  Rocket,
   ListTodo,
   LogOut,
   ChevronDown,
   PanelLeft,
-  Search,
-  Settings,
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router';
+import { useState, type ReactNode } from 'react';
+import { NavLink, useLocation } from 'react-router';
 import { useLogout } from '../api/auth';
 import { IconButton } from '../components/ui/Button';
 import { Popover } from '../components/ui/Popover';
 import { Hint } from '../components/ui/Tooltip';
 import { LogoMark } from '../components/ui/icons';
 import { Avatar } from '../components/ui/Avatar';
-import { canViewPeople, isAdmin, useMe } from '../lib/auth';
+import { canViewPeople, useMe } from '../lib/auth';
 import { formatCompact } from '../lib/format';
 import { useMode } from './ModeSwitch';
 
@@ -52,26 +47,11 @@ export function Sidebar({
   onToggleCollapsed,
 }: SidebarProps) {
   const me = useMe();
-  const navigate = useNavigate();
   const mode = useMode();
   const { pathname } = useLocation();
-  const [search, setSearch] = useState('');
   const [projectsOpen, setProjectsOpen] = useState(true);
   // Explicit open/closed choices; projects without a choice follow "is active".
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-
-  function onSearch(e: FormEvent) {
-    e.preventDefault();
-    const q = search.trim();
-    const pid = activeProjectId ?? me.projects[0]?.id;
-    if (!q || !pid) return;
-    const asId = /^#?(\d{1,10})$/.exec(q);
-    // Search text travels in router state, not the URL.
-    if (asId) navigate(`/projects/${encodeURIComponent(pid)}/work-items/${asId[1]}`);
-    else navigate(`/projects/${encodeURIComponent(pid)}/board`, { state: { search: q } });
-    setSearch('');
-    onNavigate?.();
-  }
 
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-sidebar">
@@ -105,30 +85,6 @@ export function Sidebar({
         className={clsx('min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-3' : 'px-3')}
       >
         <ul className="space-y-0.5">
-          {mode === 'metrics' && !collapsed ? (
-            <li>
-              <form role="search" onSubmit={onSearch}>
-                <label
-                  className={clsx(
-                    ITEM,
-                    'mb-3 cursor-text bg-surface/70 text-muted-foreground focus-within:bg-surface focus-within:ring-1 focus-within:ring-line-strong',
-                  )}
-                >
-                  <Search aria-hidden className={ICON} strokeWidth={1.75} />
-                  <span className="sr-only">Search work items by id or title</span>
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    maxLength={200}
-                    placeholder="Search"
-                    className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted-foreground"
-                  />
-                </label>
-              </form>
-            </li>
-          ) : null}
-
           {mode === 'tasks' ? (
             <>
               <SideLink
@@ -143,24 +99,7 @@ export function Sidebar({
                 Team
               </SideLink>
             </>
-          ) : (
-            <>
-              <SideLink to="/welcome" icon={Rocket} collapsed={collapsed} onNavigate={onNavigate}>
-                Get started
-              </SideLink>
-              <SideLink
-                to="/dashboard"
-                icon={LayoutGrid}
-                collapsed={collapsed}
-                onNavigate={onNavigate}
-              >
-                Dashboard
-              </SideLink>
-              <SideLink to="/health" icon={Activity} collapsed={collapsed} onNavigate={onNavigate}>
-                API Health
-              </SideLink>
-            </>
-          )}
+          ) : null}
 
           {mode === 'metrics' ? (
             collapsed ? (
@@ -216,15 +155,6 @@ export function Sidebar({
           ) : null}
         </ul>
       </nav>
-
-      {/* Secondary links sit at the bottom, above the account row. */}
-      {isAdmin(me.user) ? (
-        <ul className="shrink-0 px-3 pb-1">
-          <SideLink to="/admin" icon={Settings} collapsed={collapsed} onNavigate={onNavigate}>
-            Admin
-          </SideLink>
-        </ul>
-      ) : null}
 
       <UserRow collapsed={collapsed} />
     </div>

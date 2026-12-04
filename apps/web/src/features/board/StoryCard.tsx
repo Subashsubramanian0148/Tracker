@@ -1,16 +1,8 @@
 import type { WorkItemSummary } from '@ado-metrics/shared';
 import clsx from 'clsx';
-import {
-  CalendarCheck,
-  Inbox,
-  RotateCcw,
-  TriangleAlert,
-  UserRound,
-  type LucideIcon,
-} from 'lucide-react';
-import type { ReactNode } from 'react';
+import { CircleX, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router';
-import { Avatar } from '../../components/ui/Avatar';
+import { Initial } from '../../components/ui/Initial';
 import {
   daysBetween,
   formatDate,
@@ -46,31 +38,6 @@ function tookText(days: number): string {
   return `took ${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
-/** One row of the card. New details are added as more rows. */
-function Fact({
-  icon: Icon,
-  label,
-  children,
-}: {
-  icon: LucideIcon;
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface/80 text-ink-soft">
-        <Icon aria-hidden className="size-3.5" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <dt className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          {label}
-        </dt>
-        <dd className="mt-0.5 text-[13px] text-ink">{children}</dd>
-      </div>
-    </div>
-  );
-}
-
 /**
  * The sprint end, unless that sprint ended before the story was created: then the sprint field
  * is a leftover, not a real deadline, so there is no expected date.
@@ -98,117 +65,83 @@ export function StoryCard({ item, projectId, now }: StoryCardProps) {
       ? formatShortDate(iso)
       : formatDate(iso);
 
+  // One short line that says how it stands, in the words a manager would use.
+  const when = done
+    ? `Done · ${tookText(took ?? 0)}`
+    : overdue && due
+      ? `Late · was due ${dateOf(due)}`
+      : due
+        ? `Due ${dateOf(due)}`
+        : `Came in ${ago(received)}`;
+
   return (
     <Link
       to={`/projects/${encodeURIComponent(projectId)}/work-items/${item.id}`}
-      className="group flex h-full flex-col rounded-2xl bg-tile p-5 transition-colors hover:bg-tile-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      className="group flex h-full flex-col gap-3 rounded-2xl border border-line bg-card p-4 shadow-sm transition-transform duration-300 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="rounded-md bg-surface/80 px-2 py-0.5 font-display text-[11px] font-semibold tracking-wide text-ink-soft tabular-nums">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="tabular-nums" title={sprint ?? undefined}>
           {typeShortCode(item.type)} · {item.id}
         </span>
-        {sprint ? (
-          <span
-            className="rounded-md bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground"
-            title={item.iterationFromParent ? 'Sprint taken from the parent story' : undefined}
-          >
-            {sprint}
-          </span>
-        ) : item.internalTask ? (
-          <span
-            className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground"
-            title="No sprint on this story or its parent, so it is never counted as delayed"
-          >
-            Internal task
-          </span>
-        ) : null}
         {isReopened(item) ? (
-          <span className="inline-flex items-center gap-1 rounded-md bg-danger/10 px-2 py-0.5 text-[11px] font-semibold text-danger">
-            <RotateCcw aria-hidden className="size-3" />
+          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+            <span className="grid size-4 place-items-center rounded-full bg-ink-soft">
+              <RotateCcw aria-hidden className="size-2.5 text-white" strokeWidth={3} />
+            </span>
             Reopened
           </span>
-        ) : null}
-        {item.isDelayed ? (
-          <span className="inline-flex items-center gap-1 rounded-md bg-amber-soft px-2 py-0.5 text-[11px] font-semibold text-amber-ink">
-            <TriangleAlert aria-hidden className="size-3" />
+        ) : item.isDelayed ? (
+          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+            <CircleX aria-hidden className="size-4 fill-danger text-white" strokeWidth={2.5} />
             Delayed
           </span>
         ) : null}
       </div>
-      <h3 className="mt-2.5 line-clamp-2 font-display text-[15px] leading-snug font-semibold text-ink">
+
+      <h3
+        title={item.title}
+        className="line-clamp-2 text-[15px] leading-snug font-semibold text-ink"
+      >
         {item.title}
       </h3>
 
-      <dl className="mt-4 space-y-3.5">
-        <Fact icon={Inbox} label="Received">
-          {dateOf(item.createdDate)}{' '}
-          <span className="text-muted-foreground">
-            · {done ? tookText(took ?? 0) : ago(received)}
-          </span>
-        </Fact>
-
-        <Fact icon={UserRound} label="Assigned to">
-          {item.assignedTo ? (
-            <span className="flex min-w-0 items-center gap-2">
-              <Avatar name={item.assignedTo.displayName} seed={item.assignedTo.id} size="xs" />
-              <span className="truncate">{item.assignedTo.displayName}</span>
-            </span>
-          ) : (
-            <span className="text-muted-foreground">Nobody yet</span>
-          )}
-        </Fact>
-
-        <div>
-          <div className="flex items-baseline justify-between gap-2 text-[13px]">
-            <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-              Progress
-            </span>
-            <span className="flex items-center gap-1.5 text-ink">
-              {progress ? (
-                <span className="text-muted-foreground tabular-nums">
-                  Step {progress.step} of {progress.steps}
-                </span>
-              ) : (
-                item.state
+      {progress ? (
+        <div
+          className="flex gap-1"
+          title={`Step ${progress.step} of ${progress.steps}: ${progress.label}`}
+        >
+          {Array.from({ length: progress.steps }, (_, i) => (
+            <span
+              key={i}
+              className={clsx(
+                'h-1 flex-1 rounded-full',
+                i < progress.step ? 'bg-ink-soft' : 'bg-muted',
               )}
-            </span>
-          </div>
-          {progress ? (
-            <div className="mt-2 flex gap-1" aria-hidden>
-              {Array.from({ length: progress.steps }, (_, i) => (
-                <span
-                  key={i}
-                  className={clsx(
-                    'h-1.5 flex-1 rounded-full',
-                    // Filled up to the current step, in the colour of the stage it is at.
-                    i < progress.step ? progress.color : 'bg-surface',
-                  )}
-                />
-              ))}
-            </div>
-          ) : null}
+            />
+          ))}
         </div>
+      ) : null}
 
-        <Fact icon={CalendarCheck} label={done ? 'Handed over' : 'Expected by'}>
-          {done ? (
-            item.completedDate ? (
-              dateOf(item.completedDate)
-            ) : (
-              <span className="text-muted-foreground">Date not recorded</span>
-            )
-          ) : due ? (
-            <span className={clsx(overdue && 'font-medium text-danger')}>
-              {dateOf(due)}
-              <span className={clsx(overdue ? 'text-danger' : 'text-muted-foreground')}>
-                {' '}
-                · {overdue ? 'past due' : 'sprint end'}
-              </span>
+      <div className="mt-auto flex items-center justify-between gap-3 text-sm">
+        {item.assignedTo ? (
+          <span className="flex min-w-0 items-center gap-2 text-ink">
+            <Initial name={item.assignedTo.displayName} seed={item.assignedTo.id} />
+            <span className="truncate" title={item.assignedTo.displayName}>
+              {item.assignedTo.displayName}
             </span>
-          ) : (
-            <span className="text-muted-foreground">Not set</span>
+          </span>
+        ) : (
+          <span className="text-muted-foreground">No one yet</span>
+        )}
+        <span
+          className={clsx(
+            'shrink-0 text-xs',
+            overdue && !done ? 'font-medium text-danger' : 'text-muted-foreground',
           )}
-        </Fact>
-      </dl>
+        >
+          {when}
+        </span>
+      </div>
     </Link>
   );
 }

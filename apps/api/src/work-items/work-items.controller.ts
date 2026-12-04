@@ -12,6 +12,9 @@ import {
 } from '@nestjs/common';
 import {
   dismissDelayBody,
+  teamSummaryBody,
+  type TeamAiSummary,
+  type TeamSummaryBody,
   workItemId,
   type DismissDelayBody,
   workItemListQuery,
@@ -40,6 +43,13 @@ export class WorkItemsController {
   @Get('summary-enabled')
   summaryEnabled(): { enabled: boolean } {
     return { enabled: this.summaries.enabled };
+  }
+
+  /** AI summary of the whole team's work, from the facts the Overview page shows. */
+  @Post('team-summary')
+  @HttpCode(200)
+  teamSummary(@Body(new ZodPipe(teamSummaryBody)) body: TeamSummaryBody): Promise<TeamAiSummary> {
+    return this.summaries.summariseTeam(body.facts);
   }
 
   /** AI summary of the story, its tasks and its parent. Only runs when someone asks. */

@@ -37,7 +37,7 @@ export function PageHeader({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           {icon}
-          <h1 className="truncate text-[26px] leading-tight font-semibold tracking-tight sm:text-[32px]">
+          <h1 className="truncate text-lg leading-tight font-semibold tracking-tight text-ink-soft sm:text-xl">
             {title}
           </h1>
           {badge}

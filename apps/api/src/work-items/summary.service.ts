@@ -5,7 +5,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { WorkItemAiSummary, WorkItemDetail } from '@ado-metrics/shared';
+import type { TeamAiSummary, WorkItemAiSummary, WorkItemDetail } from '@ado-metrics/shared';
 import { z } from 'zod';
 import { AdoClient } from '../ado/ado.client';
 import { htmlToPlain } from '../ado/fields';
@@ -35,6 +35,35 @@ const summaryShape = z.object({
     .catch(null),
   nextStep: z.string().catch(''),
 });
+
+const teamShape = z.object({
+  headline: z.string().catch(''),
+  actions: z.array(z.string()).catch([]),
+  why: z.string().catch(''),
+  load: z.string().catch(''),
+  trend: z.string().catch(''),
+  upward: z.string().catch(''),
+});
+
+const TEAM_SYSTEM = `You summarise a design team's work for their manager.
+Use only the facts given; never guess or add numbers that are not there.
+Tone: calm, kind and supportive, like a helpful colleague. Never alarming or blaming.
+Avoid words like "not OK", "escalate", "failing", "urgent", "critical", "bad".
+Write very simple, short sentences a busy manager reads in 10 seconds. Use first names.
+Reply with JSON only:
+{"headline": string, "actions": [string], "why": string, "load": string, "trend": string, "upward": string}
+- headline: one calm line on where the team stands, e.g. "8 tasks need a nudge this week".
+- actions: up to 3 gentle next steps for today, most helpful first. Each starts with a soft verb
+  ("Check in with", "Ask about", "Help", "Look at") and names the person or task, with days,
+  e.g. "Check in with Subash on AI_Data_Dashboard (21 days)".
+- why: one line on why work is stuck. Use the recorded reasons; if none are recorded, say so
+  plainly and mention the likely reasons given as guesses ("likely waiting on review: 2").
+  Never invent a reason.
+- load: one line on who has the most and who has room to help, with task counts.
+- trend: one line comparing with last month (open tasks, finished, time to finish).
+- upward: one neutral line the manager can share with leadership about load and speed,
+  suggesting support or fewer requests. No names, no blame.
+- Under 20 words each. Write dates like "3 Nov". No markdown, no emojis.`;
 
 const SYSTEM = `You write the story of an Azure DevOps work item for a UX team lead.
 Use only the facts given; never guess. Write plain, short sentences with people's names and dates.
@@ -86,6 +115,7 @@ function clip(text: string | null | undefined, max = MAX_TEXT): string {
 export class SummaryService {
   private readonly logger = new Logger(SummaryService.name);
   private readonly cache = new Map<number, { key: string; summary: WorkItemAiSummary }>();
+  private teamCache: { key: string; summary: TeamAiSummary } | null = null;
 
   constructor(
     private readonly items: WorkItemsService,
@@ -151,6 +181,60 @@ export class SummaryService {
       generatedAt: new Date().toISOString(),
     };
     this.cache.set(id, { key, summary });
+    return summary;
+  }
+
+  /** Short AI summary of the team's work, from facts the Overview page already shows. */
+  async summariseTeam(facts: string): Promise<TeamAiSummary> {
+    if (!this.config.GROQ_API_KEY)
+      throw new ServiceUnavailableException('AI summaries are not set up (no GROQ_API_KEY).');
+    const key = facts;
+    if (this.teamCache?.key === key) return this.teamCache.summary;
+    const res = await fetch(GROQ_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.config.GROQ_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: this.config.GROQ_MODEL,
+        temperature: 0.2,
+        max_tokens: 3000,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: TEAM_SYSTEM },
+          { role: 'user', content: `TODAY: ${new Date().toISOString().slice(0, 10)}\n${facts}` },
+        ],
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 300);
+      this.logger.warn({ status: res.status, detail }, 'Groq team summary failed');
+      throw new ServiceUnavailableException(
+        res.status === 401
+          ? 'The Groq API key was refused. Check GROQ_API_KEY.'
+          : 'The AI summary service did not respond. Try again shortly.',
+      );
+    }
+    const content = groqResponse.parse(await res.json()).choices[0]!.message.content;
+    let parsed: z.infer<typeof teamShape>;
+    try {
+      parsed = teamShape.parse(JSON.parse(content));
+    } catch {
+      throw new ServiceUnavailableException('The AI summary came back in an unexpected form.');
+    }
+    const summary: TeamAiSummary = {
+      headline: parsed.headline,
+      actions: parsed.actions.filter(Boolean).slice(0, 3),
+      why: parsed.why,
+      load: parsed.load,
+      trend: parsed.trend,
+      upward: parsed.upward,
+      model: this.config.GROQ_MODEL,
+      generatedAt: new Date().toISOString(),
+    };
+    this.teamCache = { key, summary };
     return summary;
   }
 
