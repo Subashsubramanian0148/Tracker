@@ -145,3 +145,39 @@ export function useTeamSummary(projectId: string) {
       api.post<TeamAiSummary>(`/projects/${seg(projectId)}/work-items/team-summary`, { facts }),
   });
 }
+
+/** People assigned to each open Feature's child items (live from ADO), keyed by feature id. */
+export function useFeatureOwners(projectId: string) {
+  return useQuery({
+    queryKey: ['featureOwners', projectId],
+    queryFn: ({ signal }) =>
+      api.get<Record<number, { id: string; displayName: string }[]>>(
+        `/projects/${seg(projectId)}/work-items/feature-owners`,
+        undefined,
+        signal,
+      ),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/**
+ * Adds Features to a team's stories. A Feature owned by someone outside the team is credited
+ * to a team member working on one of its child items; with no team member on it, it is left out.
+ */
+export function mergeFeatures(
+  stories: WorkItemSummary[],
+  features: WorkItemSummary[],
+  owners: Record<number, { id: string; displayName: string }[]> | undefined,
+): WorkItemSummary[] {
+  const members = new Set(stories.flatMap((s) => (s.assignedTo ? [s.assignedTo.id] : [])));
+  const out = [...stories];
+  for (const f of features) {
+    if (f.assignedTo && members.has(f.assignedTo.id)) {
+      out.push(f);
+      continue;
+    }
+    const child = owners?.[f.id]?.find((p) => members.has(p.id));
+    if (child) out.push({ ...f, assignedTo: { id: child.id, displayName: child.displayName } });
+  }
+  return out;
+}

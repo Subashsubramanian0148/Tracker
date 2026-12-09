@@ -63,6 +63,11 @@ export class WorkItemsController {
     return this.summaries.summarise(projectId, id, user);
   }
 
+  @Get('feature-owners')
+  featureOwners(@Param('projectId') projectId: string) {
+    return this.items.featureOwners(projectId);
+  }
+
   @Get()
   list(
     @Param('projectId') projectId: string,

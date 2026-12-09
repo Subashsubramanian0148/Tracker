@@ -1,4 +1,8 @@
-import { Download, Menu } from 'lucide-react';
+import { Download, Menu, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useTriggerSync } from '../api/admin';
+import { hasRole, useMe } from '../lib/auth';
 import { useMatch } from 'react-router';
 import { useProjects } from '../api/projects';
 import { GradientButton, IconButton } from '../components/ui/Button';
@@ -47,13 +51,57 @@ export function HeaderActions() {
 
 function SyncStatus({ lastSyncedAt }: { lastSyncedAt: string | null }) {
   const now = useNow(5_000);
+  const { user } = useMe();
+  const canSync = hasRole(user, 'Admin');
+  const sync = useTriggerSync();
+  const qc = useQueryClient();
+  // Time the user asked for a sync; cleared once a newer "last synced" time arrives.
+  const [requestedAt, setRequestedAt] = useState<number | null>(null);
+  const syncing = requestedAt !== null;
+
+  // Give up waiting after two minutes so the button never stays stuck.
+  useEffect(() => {
+    if (requestedAt === null) return;
+    const id = setTimeout(() => setRequestedAt(null), 120_000);
+    return () => clearTimeout(id);
+  }, [requestedAt]);
+
+  useEffect(() => {
+    if (requestedAt === null || !lastSyncedAt) return;
+    if (new Date(lastSyncedAt).getTime() >= requestedAt) {
+      const id = requestAnimationFrame(() => setRequestedAt(null));
+      void qc.invalidateQueries();
+      return () => cancelAnimationFrame(id);
+    }
+  }, [lastSyncedAt, requestedAt, qc]);
+
   return (
-    <p
-      className="hidden items-center gap-1.5 text-[13px] text-muted-foreground sm:flex"
-      aria-live="off"
-    >
-      <span aria-hidden className="size-1.5 rounded-full bg-success" />
-      {lastSyncedAt ? `Synced ${formatRelative(lastSyncedAt, now)}` : 'Not synced yet'}
-    </p>
+    <div className="hidden items-center gap-2 sm:flex">
+      <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground" aria-live="polite">
+        <span
+          aria-hidden
+          className={`size-1.5 rounded-full ${syncing ? 'animate-pulse bg-warn' : 'bg-success'}`}
+        />
+        {syncing
+          ? 'Syncing…'
+          : lastSyncedAt
+            ? `Synced ${formatRelative(lastSyncedAt, now)}`
+            : 'Not synced yet'}
+      </p>
+      {canSync ? (
+        <button
+          type="button"
+          disabled={syncing}
+          onClick={() => {
+            setRequestedAt(Date.now());
+            sync.mutate({ full: false }, { onError: () => setRequestedAt(null) });
+          }}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-sm font-medium text-ink transition-colors hover:bg-muted disabled:opacity-60"
+        >
+          <RefreshCw aria-hidden className={`size-3.5 ${syncing ? 'animate-spin' : ''}`} />
+          Sync now
+        </button>
+      ) : null}
+    </div>
   );
 }

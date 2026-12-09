@@ -5,7 +5,7 @@ import { Lightbulb, X, Star, Clock, FileText, User, TrendingUp } from 'lucide-re
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Select } from '../../components/ui/Select';
-import { useTeamSummary, useWorkItems } from '../../api/workItems';
+import { mergeFeatures, useFeatureOwners, useTeamSummary, useWorkItems } from '../../api/workItems';
 import { useProject } from '../../app/projectContext';
 import {
   Sheet,
@@ -77,6 +77,8 @@ export function OverviewPage() {
   const now = useNow();
   const toast = useToast();
   const q = useWorkItems(project.id, { teamId, pageSize: 200 });
+  const featuresQ = useWorkItems(project.id, { teamId, pageSize: 200, type: 'Feature' });
+  const featureOwners = useFeatureOwners(project.id);
   useEffect(() => {
     let io: IntersectionObserver | undefined;
     const id = requestAnimationFrame(() => {
@@ -94,8 +96,15 @@ export function OverviewPage() {
   }, [q.data]);
   const [personFilter, setPersonFilter] = useState('');
   const allItems = useMemo(
-    () => q.data?.items.filter((i) => !isOutsideUx(i.assignedTo?.displayName)),
-    [q.data],
+    () =>
+      q.data
+        ? mergeFeatures(
+            q.data.items.filter((i) => !isOutsideUx(i.assignedTo?.displayName)),
+            featuresQ.data?.items ?? [],
+            featureOwners.data,
+          )
+        : undefined,
+    [q.data, featuresQ.data, featureOwners.data],
   );
   const items = useMemo(
     () =>
@@ -640,14 +649,9 @@ export function OverviewPage() {
         )}
       </TableCard>
 
-      <TableCard
-        title="May slip soon"
-        meta="Predicted from quiet time, task age, sprint end and workload"
-      >
+      <TableCard title="May slip soon">
         {risks.length === 0 ? (
-          <p className="px-4 py-4 text-sm text-ink-soft">
-            No warning signs. Every open task looks on track.
-          </p>
+          <p className="px-4 py-4 text-sm text-ink-soft">Nothing at risk right now.</p>
         ) : (
           <table className="w-full text-sm [&_td]:whitespace-nowrap [&_td:first-child]:w-full [&_td:first-child]:max-w-0">
             <thead>

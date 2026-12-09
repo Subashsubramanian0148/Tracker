@@ -26,6 +26,8 @@ import {
   workItemTypesResponse,
   workItemIterationResponse,
   workItemRelationsResponse,
+  workItemAreaBatchResponse,
+  workItemAssigneeBatchResponse,
 } from './ado.schemas';
 import { REVISION_FIELDS } from './fields';
 
@@ -201,6 +203,52 @@ export class AdoClient {
       },
     );
     return res.workItems.map((w) => w.id);
+  }
+
+  /**
+   * Current area path of each work item, read in batches of 200. Items that no longer exist
+   * (deleted in ADO) are left out of the result.
+   */
+  async currentAreaPaths(projectId: string, ids: number[]): Promise<Map<number, string>> {
+    const out = new Map<number, string>();
+    for (let i = 0; i < ids.length; i += 200) {
+      const res = await this.get(
+        `${seg(projectId)}/_apis/wit/workitems`,
+        {
+          ids: ids.slice(i, i + 200).join(','),
+          fields: 'System.AreaPath',
+          errorPolicy: 'omit',
+        },
+        workItemAreaBatchResponse,
+      );
+      for (const w of res.value) {
+        if (w && w.fields['System.AreaPath']) out.set(w.id, w.fields['System.AreaPath']);
+      }
+    }
+    return out;
+  }
+
+  /** People assigned to a work item's direct children (any area), one entry per child. */
+  async childAssignees(projectId: string, workItemId: number) {
+    const res = await this.get(
+      `${seg(projectId)}/_apis/wit/workitems/${workItemId}`,
+      { $expand: 'relations' },
+      workItemRelationsResponse,
+    );
+    const ids = (res.relations ?? [])
+      .filter((r) => r.rel === 'System.LinkTypes.Hierarchy-Forward')
+      .map((r) => Number(/\/workItems\/(\d+)$/i.exec(r.url)?.[1]))
+      .filter((n) => Number.isSafeInteger(n));
+    if (!ids.length) return [];
+    const kids = await this.get(
+      `${seg(projectId)}/_apis/wit/workitems`,
+      { ids: ids.slice(0, 200).join(','), fields: 'System.AssignedTo', errorPolicy: 'omit' },
+      workItemAssigneeBatchResponse,
+    );
+    return kids.value
+      .map((k) => k?.fields['System.AssignedTo'])
+      .filter((a): a is { id: string; displayName: string } => !!a)
+      .map((a) => ({ id: a.id, displayName: a.displayName }));
   }
 
   /** Every revision of one work item, oldest first. */

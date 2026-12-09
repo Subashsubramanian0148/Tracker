@@ -1,7 +1,12 @@
 import type { WorkItemSummary } from '@ado-metrics/shared';
 import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
-import { useWorkItems, type WorkItemFilters } from '../../api/workItems';
+import {
+  mergeFeatures,
+  useFeatureOwners,
+  useWorkItems,
+  type WorkItemFilters,
+} from '../../api/workItems';
 import { SectionToolbar } from '../../app/PageHeader';
 import { useProject } from '../../app/projectContext';
 import { TeamSelect } from '../../app/TeamSelect';
@@ -40,11 +45,18 @@ export function BoardPage() {
     search: debouncedSearch || undefined,
   };
   const query = useWorkItems(project.id, filters);
+  // Features are listed by the API separately from stories; show them in the same stages.
+  const featureQuery = useWorkItems(project.id, { ...filters, type: 'Feature' });
+  const featureOwners = useFeatureOwners(project.id);
   const [stage, setStage] = useState<string>('wip');
   const [sort, setSort] = useState<SortKey>('newest');
 
   const stages = useMemo(() => {
-    const all = query.data?.items ?? [];
+    const all = mergeFeatures(
+      query.data?.items ?? [],
+      featureQuery.data?.items ?? [],
+      featureOwners.data,
+    );
     return [
       ...STAGES.map((s) => ({ ...s, items: all.filter((i) => stageOf(i) === s.key) })),
       { ...REOPEN, items: all.filter(isReopened) },
@@ -63,7 +75,7 @@ export function BoardPage() {
         }),
       };
     });
-  }, [query.data, sort]);
+  }, [query.data, featureQuery.data, featureOwners.data, sort]);
   const current = stages.find((s) => s.key === stage) ?? stages[0]!;
   const items = current.items;
 

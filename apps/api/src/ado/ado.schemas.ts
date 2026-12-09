@@ -126,6 +126,37 @@ export const workItemIterationResponse = z.object({
   fields: z.object({ 'System.IterationPath': z.string().optional() }).partial(),
 });
 
+/** Batch read of work items with only the area path (errorPolicy=omit gives null for missing ids). */
+export const workItemAreaBatchResponse = z.object({
+  value: z.array(
+    z
+      .object({
+        id: z.number(),
+        fields: z.object({ 'System.AreaPath': z.string().optional() }).passthrough(),
+      })
+      .nullable(),
+  ),
+});
+
+/** Batch read of work items with only who they are assigned to. */
+export const workItemAssigneeBatchResponse = z.object({
+  value: z.array(
+    z
+      .object({
+        id: z.number(),
+        fields: z
+          .object({
+            'System.AssignedTo': z
+              .object({ id: z.string(), displayName: z.string() })
+              .passthrough()
+              .optional(),
+          })
+          .passthrough(),
+      })
+      .nullable(),
+  ),
+});
+
 export const workItemRelationsResponse = z.object({
   relations: z
     .array(

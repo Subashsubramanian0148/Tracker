@@ -50,6 +50,33 @@ export class WorkItemsService {
     private readonly processor: WorkItemProcessor,
   ) {}
 
+  private featureOwnersCache = new Map<string, { at: number; data: FeatureOwners }>();
+
+  /**
+   * For each open Feature in the project: the people assigned to its child items, read live
+   * from ADO because children often sit in another team's area that we do not sync.
+   * Cached for 10 minutes per project.
+   */
+  async featureOwners(projectId: string): Promise<FeatureOwners> {
+    const hit = this.featureOwnersCache.get(projectId);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.data;
+    const features = await this.prisma.workItem.findMany({
+      where: {
+        projectId,
+        isDeleted: false,
+        type: 'Feature',
+        stateCategory: { notIn: ['Completed', 'Removed'] },
+      },
+      select: { id: true },
+    });
+    const data: FeatureOwners = {};
+    for (const f of features) {
+      data[f.id] = await this.ado.childAssignees(projectId, f.id).catch(() => []);
+    }
+    this.featureOwnersCache.set(projectId, { at: Date.now(), data });
+    return data;
+  }
+
   async list(
     projectId: string,
     q: WorkItemListQuery,
@@ -303,3 +330,5 @@ export class WorkItemsService {
     if (!found) throw new NotFoundException('Work item not found');
   }
 }
+
+export type FeatureOwners = Record<number, { id: string; displayName: string }[]>;

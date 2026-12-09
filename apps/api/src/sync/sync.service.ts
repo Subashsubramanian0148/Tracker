@@ -339,10 +339,25 @@ export class SyncService {
     const inTeam = await this.teamAreaFilter(projectId);
 
     const store = async (raw: ReportingRevision[]) => {
-      const normalized = raw
-        .map(normalizeRevision)
-        .filter((r): r is NormalizedRevision => r !== null)
-        .filter((r) => !inTeam || inTeam(r.snapshot.areaPath));
+      const all = raw.map(normalizeRevision).filter((r): r is NormalizedRevision => r !== null);
+      const movedOut = new Set<number>();
+      if (inTeam) {
+        // An item whose newest revision is outside the team's area has moved to another team:
+        // drop it now, so the board does not keep showing its last in-team state until a full resync.
+        const newest = new Map<number, NormalizedRevision>();
+        for (const r of all) {
+          const prev = newest.get(r.id);
+          if (!prev || r.rev > prev.rev) newest.set(r.id, r);
+        }
+        for (const r of newest.values()) if (!inTeam(r.snapshot.areaPath)) movedOut.add(r.id);
+        if (movedOut.size) {
+          await this.prisma.workItem.deleteMany({ where: { id: { in: [...movedOut] } } });
+          for (const id of movedOut) touched.delete(id);
+        }
+      }
+      const normalized = all.filter(
+        (r) => !movedOut.has(r.id) && (!inTeam || inTeam(r.snapshot.areaPath)),
+      );
       if (normalized.length === 0) return;
       await this.upsertPeople(
         normalized
@@ -427,7 +442,18 @@ export class SyncService {
         where: { projectId },
         select: { id: true, areaPath: true },
       });
-      const outside = stored.filter((w) => !inTeam(w.areaPath)).map((w) => w.id);
+      // The stored area can be stale: an item moved to another team after the seed window never
+      // shows up in this run's feed. Ask ADO for the current area of everything we hold.
+      const current = await this.ado.currentAreaPaths(
+        projectId,
+        stored.map((w) => w.id),
+      );
+      const outside = stored
+        .filter((w) => {
+          const area = current.get(w.id);
+          return area === undefined ? true : !inTeam(area);
+        })
+        .map((w) => w.id);
       if (outside.length) await this.prisma.workItem.deleteMany({ where: { id: { in: outside } } });
       for (const id of outside) touched.delete(id);
     }
