@@ -11,6 +11,10 @@ description = "Lockfile integrity hashes"
 paths = ['''(^|/)package-lock\.json$''']
 
 [[allowlists]]
+description = "Example env template: placeholders and empty values only, never real secrets"
+paths = ['''(^|/)\.env\.example$''']
+
+[[allowlists]]
 description = "Documented placeholders and the non-functional build-time database URL"
 regexes = [
   '''<REPLACE:[^>]*>''',
