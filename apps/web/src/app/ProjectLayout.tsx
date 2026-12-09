@@ -2,7 +2,7 @@ import { BOARD_ONLY, SLIM_SECTIONS } from '../lib/features';
 import type { PersonRef } from '@ado-metrics/shared';
 import { ChartColumn } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Outlet, useParams } from 'react-router';
+import { Outlet, useMatch, useParams } from 'react-router';
 import { useProjects, useTeams } from '../api/projects';
 import { useWorkItems } from '../api/workItems';
 import { AvatarStack } from '../components/ui/Avatar';
@@ -98,6 +98,8 @@ function ProjectScope({ projectId }: { projectId: string }) {
  */
 function TeamAvatars({ projectId, teamId }: { projectId: string; teamId: string | undefined }) {
   const items = useWorkItems(projectId, { teamId, pageSize: 200 });
+  // The Overview has its own person filter, so the avatar stack would only repeat it.
+  const onOverview = Boolean(useMatch('/projects/:projectId/overview'));
   const people = useMemo(() => {
     const seen = new Map<string, PersonRef>();
     for (const wi of items.data?.items ?? []) {
@@ -105,7 +107,7 @@ function TeamAvatars({ projectId, teamId }: { projectId: string; teamId: string 
     }
     return [...seen.values()];
   }, [items.data]);
-  if (people.length === 0) return null;
+  if (onOverview || people.length === 0) return null;
   return (
     <AvatarStack people={people} max={4} label={`${people.length} people with assigned work`} />
   );

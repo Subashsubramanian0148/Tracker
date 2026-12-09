@@ -24,12 +24,14 @@ export function HeaderActions() {
   const summary = projects.data?.find((p) => p.id === projectMatch?.params.projectId);
   const inTasks = useMode() === 'tasks';
   const source = useExportSource();
+  // The Overview has no table to export, so it shows no Export button.
+  const onOverview = Boolean(useMatch('/projects/:projectId/overview'));
 
   return (
     <div className="flex items-center gap-2 sm:gap-3">
       {TASKS_ENABLED ? <ModeSwitch /> : null}
       {summary && !inTasks ? <SyncStatus lastSyncedAt={summary.lastSyncedAt} /> : null}
-      {inTasks ? null : (
+      {inTasks || onOverview ? null : (
         <GradientButton
           disabled={!source}
           onClick={() => source && exportCurrent(source)}

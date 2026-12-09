@@ -45,6 +45,8 @@ export function PageHeader({
         <div className="ml-auto flex flex-wrap items-center gap-3">
           {right}
           <HeaderActions />
+          {/* Pages can portal their own controls (filters, actions) here. */}
+          <div id="page-tab-actions" className="flex items-center gap-2 empty:hidden" />
         </div>
       </div>
       {tabs && tabs.length > 0 ? (
