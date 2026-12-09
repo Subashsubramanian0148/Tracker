@@ -132,11 +132,13 @@ LABEL org.opencontainers.image.title="ado-metrics" \
 #   depend on the application registering signal handlers (node as PID 1 ignores SIGTERM otherwise).
 # - Remove npm, npx and corepack: nothing installs packages at runtime, and their bundled
 #   dependencies are a recurring source of scanner findings.
+# - Remove busybox's wget applet: newer Alpine images ship it, and nothing here downloads at runtime.
 # - Non-root user 10001 with no shell and no home directory.
 RUN apk upgrade --no-cache \
  && apk add --no-cache tini \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
            /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /usr/bin/wget /usr/bin/curl \
            /root/.npm /tmp/* \
  && addgroup -S -g 10001 app \
  && adduser -S -D -H -u 10001 -G app -h /nonexistent -s /sbin/nologin app
