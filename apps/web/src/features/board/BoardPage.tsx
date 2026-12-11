@@ -30,6 +30,7 @@ import {
 import { useDebouncedValue, useNow } from '../../lib/hooks';
 import { TableCard } from '../overview/DashboardParts';
 import { StorySheet } from '../overview/StorySheet';
+import { StoryTaskRows, StoryTasksToggle } from '../overview/StoryTasks';
 import { expectedDate } from './StoryCard';
 import { isReopened, REOPEN, stageOf, STAGES } from './stages';
 import { Select } from '../../components/ui/Select';
@@ -99,6 +100,8 @@ export function BoardPage() {
   const [stage, setStage] = useState<string>('wip');
   const [sort, setSort] = useState<SortKey>('newest');
   const [open, setOpen] = useState<{ id: number; ux: PersonRef | null } | null>(null);
+  // Stories whose child tasks are listed under their row.
+  const [tasksOpen, setTasksOpen] = useState<Set<number>>(new Set());
   const [group, setGroup] = useState<GroupKey>('none');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [views, setViews] = useState<SavedView[]>(() => loadViews(project.id));
@@ -405,13 +408,32 @@ export function BoardPage() {
                     {shut
                       ? null
                       : g.items.map((i) => (
-                          <BoardRow
-                            key={i.id}
-                            item={i}
-                            now={now}
-                            showWhen={showWhen}
-                            onOpen={() => setOpen({ id: i.id, ux: i.assignedTo })}
-                          />
+                          <Fragment key={i.id}>
+                            <BoardRow
+                              item={i}
+                              projectId={project.id}
+                              now={now}
+                              showWhen={showWhen}
+                              tasksOpen={tasksOpen.has(i.id)}
+                              onToggleTasks={() =>
+                                setTasksOpen((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(i.id)) next.delete(i.id);
+                                  else next.add(i.id);
+                                  return next;
+                                })
+                              }
+                              onOpen={() => setOpen({ id: i.id, ux: i.assignedTo })}
+                            />
+                            {tasksOpen.has(i.id) ? (
+                              <StoryTaskRows
+                                projectId={project.id}
+                                storyId={i.id}
+                                blankCells={showWhen ? 1 : 0}
+                                onOpen={(c) => setOpen({ id: c.id, ux: c.assignedTo })}
+                              />
+                            ) : null}
+                          </Fragment>
                         ))}
                   </Fragment>
                 );
@@ -434,13 +456,20 @@ export function BoardPage() {
 /** One story: what it is, who has it, when it came and is due, and only problems in colour. */
 function BoardRow({
   item: i,
+  projectId,
   now,
   showWhen,
+  tasksOpen,
+  onToggleTasks,
   onOpen,
 }: {
   item: WorkItemSummary;
+  projectId: string;
   now: number;
   showWhen: boolean;
+  /** Its child tasks are listed under it. */
+  tasksOpen: boolean;
+  onToggleTasks: () => void;
   onOpen: () => void;
 }) {
   const done = i.stateCategory === 'Completed';
@@ -451,12 +480,22 @@ function BoardRow({
     : null;
   return (
     <tr onClick={onOpen} className="cursor-pointer border-b border-line hover:bg-muted/40">
-      <td className="max-w-0 !py-4">
+      <td className="relative max-w-0 !py-4">
+        {tasksOpen ? (
+          <span aria-hidden className="absolute bottom-0 left-7 h-3 w-px bg-ink/25" />
+        ) : null}
         <span className="block truncate text-base font-semibold text-ink" title={i.title}>
           {i.title}
         </span>
         <span className="mt-1 block truncate text-sm text-ink-soft">
           {typeShortCode(i.type)} · {i.id} · Updated {formatRelative(i.changedDate, now)}
+          <StoryTasksToggle
+            projectId={projectId}
+            storyId={i.id}
+            open={tasksOpen}
+            onToggle={onToggleTasks}
+            lazy
+          />
         </span>
       </td>
       <td className="!py-4">

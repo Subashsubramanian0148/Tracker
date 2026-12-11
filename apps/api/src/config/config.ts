@@ -55,9 +55,8 @@ const envSchema = z
       .url()
       .refine((u) => u.startsWith('https://'), 'ADO_ORG_URL must use https')
       .transform((u) => u.replace(/\/+$/, '')),
-    ADO_AUTH: z.enum(['managed-identity', 'client-secret', 'pat']).default('managed-identity'),
-    /** Client id of the user-assigned managed identity (ADO sync and change queue). */
-    AZURE_CLIENT_ID: z.guid().optional(),
+    /** pat: a personal access token. client-secret: a service principal (AZURE_TENANT_ID/CLIENT_ID/CLIENT_SECRET). */
+    ADO_AUTH: z.enum(['client-secret', 'pat']).default('pat'),
     ADO_PAT: z.string().min(1).optional(),
     ADO_PROJECTS: csv.default([]),
     /** Only sync this team's board (its columns and area paths), e.g. "UX". Empty = whole project. */
@@ -65,15 +64,16 @@ const envSchema = z
     /** Groq key for AI story summaries. Without it the Summarise button is hidden. */
     GROQ_API_KEY: z.string().trim().min(1).optional(),
     GROQ_MODEL: z.string().trim().min(1).default('openai/gpt-oss-120b'),
-    /** When true, the scheduler and queue consumer are disabled (demo data / tests). */
+    /** When true, background sync is off (demo data / tests). */
     SYNC_DISABLED: bool.default(false),
     SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(86_400).default(10),
     SYNC_LOOKBACK_DAYS: z.coerce.number().int().min(30).max(3650).default(730),
 
-    CHANGE_QUEUE_KIND: z.enum(['none', 'storage', 'servicebus']).default('none'),
-    CHANGE_QUEUE_URL: z.url().optional(),
     WEBHOOK_BASIC_USER: z.string().min(8).optional(),
     WEBHOOK_BASIC_PASSWORD: z.string().min(24).optional(),
+
+    /** Vercel Cron sends it as "Authorization: Bearer <secret>" to /api/cron/sync. */
+    CRON_SECRET: z.string().min(16).optional(),
 
     RETENTION_DAYS: z.coerce.number().int().min(90).max(3650).default(730),
     /** Blocked longer than this (hours) raises the LONG_BLOCKED delay flag. */
@@ -100,8 +100,6 @@ const envSchema = z
     if (isProd && env.SESSION_SECRET.length < 64) {
       issue('SESSION_SECRET', 'must be at least 64 random characters in production');
     }
-    if (isProd && env.ADO_AUTH === 'pat')
-      issue('ADO_AUTH', 'PAT auth is not allowed in production');
     // Encrypted and verified: the certificate chain and host name are checked, so the database
     // connection can't be intercepted (plain sslmode=require encrypts but trusts any certificate).
     if (isProd && !/[?&]sslmode=verify-full\b/.test(env.DATABASE_URL)) {
@@ -118,19 +116,6 @@ const envSchema = z
     if (env.ADO_AUTH === 'pat' && !env.ADO_PAT && !env.SYNC_DISABLED) {
       issue('ADO_PAT', 'required when ADO_AUTH=pat and sync is enabled');
     }
-    if (env.CHANGE_QUEUE_KIND !== 'none' && !env.CHANGE_QUEUE_URL) {
-      issue('CHANGE_QUEUE_URL', 'required when CHANGE_QUEUE_KIND is set');
-    }
-    if (env.CHANGE_QUEUE_URL && !env.CHANGE_QUEUE_URL.startsWith('https://')) {
-      issue('CHANGE_QUEUE_URL', 'must use https');
-    }
-    if (
-      env.CHANGE_QUEUE_KIND === 'servicebus' &&
-      env.CHANGE_QUEUE_URL &&
-      !/^https:\/\/[^/]+\.servicebus\.windows\.net\/[^/]+\/?$/.test(env.CHANGE_QUEUE_URL)
-    ) {
-      issue('CHANGE_QUEUE_URL', 'must be https://<namespace>.servicebus.windows.net/<queue>');
-    }
     if (Boolean(env.WEBHOOK_BASIC_USER) !== Boolean(env.WEBHOOK_BASIC_PASSWORD)) {
       issue(
         'WEBHOOK_BASIC_PASSWORD',
@@ -141,6 +126,7 @@ const envSchema = z
 
 export type AppConfig = z.infer<typeof envSchema> & {
   isProduction: boolean;
+  serverless: boolean;
   publicOrigin: string;
 };
 
@@ -162,6 +148,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     ...parsed.data,
     isProduction: parsed.data.NODE_ENV === 'production',
+    /** On Vercel: no long-running process, so no timers; Vercel Cron and waitUntil do that work. */
+    serverless: Boolean(env.VERCEL),
     publicOrigin: new URL(parsed.data.PUBLIC_BASE_URL).origin,
   };
 }

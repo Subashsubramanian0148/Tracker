@@ -1,23 +1,10 @@
-import 'reflect-metadata';
-import './common/session.types';
-import { NestFactory } from '@nestjs/core';
-import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from 'nestjs-pino';
-import { AppModule } from './app.module';
-import { APP_CONFIG, loadConfig, type AppConfig } from './config/config';
-import { configureHttp } from './http-security';
+import { createApp } from './app.factory';
+import { APP_CONFIG, type AppConfig } from './config/config';
 
 async function bootstrap() {
-  // Fail fast on invalid configuration before anything else starts.
-  loadConfig();
-
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    bufferLogs: true,
-    bodyParser: false,
-  });
-  app.useLogger(app.get(Logger));
+  const app = await createApp();
   const config = app.get<AppConfig>(APP_CONFIG);
-  configureHttp(app, config);
   app.enableShutdownHooks();
 
   await app.listen(config.PORT, config.HOST);

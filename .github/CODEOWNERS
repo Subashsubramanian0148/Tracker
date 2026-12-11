@@ -18,12 +18,8 @@
 /package-lock.json              @contoso/ado-metrics-maintainers
 
 # Platform, delivery and security controls: platform + security review required
-/Dockerfile                     @contoso/platform-engineering
-/.dockerignore                  @contoso/platform-engineering
-/docker-compose.yml             @contoso/platform-engineering
-/infra/                         @contoso/platform-engineering @contoso/security
-/scripts/                       @contoso/platform-engineering
 /.github/                       @contoso/platform-engineering @contoso/security
 /.github/CODEOWNERS             @contoso/security
+/vercel.json                    @contoso/platform-engineering
 /docs/DEPLOYMENT.md             @contoso/platform-engineering
 /SECURITY.md                    @contoso/security

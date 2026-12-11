@@ -185,6 +185,13 @@ export const workItemListQuery = paginationQuery.extend({
 });
 export type WorkItemListQuery = z.infer<typeof workItemListQuery>;
 
+/** A past moment to rebuild the work items at (the Overview's month filter). */
+export const asOfQuery = z.object({
+  at: isoDate,
+  teamId: guid.optional(),
+});
+export type AsOfQuery = z.infer<typeof asOfQuery>;
+
 export interface WorkItemSummary {
   id: number;
   projectId: string;

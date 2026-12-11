@@ -1,5 +1,8 @@
 # Security
 
+> **Hosting moved to Vercel** (see [DEPLOYMENT.md](docs/DEPLOYMENT.md)). Sections about the Azure network, Container Apps,
+> Key Vault, managed identity and the change queue describe the former Azure setup and no longer apply.
+
 This document describes how Delivery Insights protects its data. It covers controls at every network layer, how they map to
 **OWASP ASVS 4.0 Level 2** and **ISO 27001 / SOC 2**, and the risks accepted on purpose.
 Infrastructure details are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and the threat analysis is in

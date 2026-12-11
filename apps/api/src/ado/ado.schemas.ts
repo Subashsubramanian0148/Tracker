@@ -138,6 +138,39 @@ export const workItemAreaBatchResponse = z.object({
   ),
 });
 
+/** Batch read of a work item's children: enough to list them (title, state, owner, dates). */
+export const workItemChildBatchResponse = z.object({
+  value: z.array(
+    z
+      .object({
+        id: z.number(),
+        fields: z
+          .object({
+            'System.WorkItemType': z.string().optional(),
+            'System.Title': z.string().optional(),
+            'System.State': z.string().optional(),
+            'System.AreaPath': z.string().optional(),
+            'System.IterationPath': z.string().optional(),
+            'System.CreatedDate': z.string().optional(),
+            'System.ChangedDate': z.string().optional(),
+            'Microsoft.VSTS.Common.ActivatedDate': z.string().optional(),
+            'Microsoft.VSTS.Common.ClosedDate': z.string().optional(),
+            'System.AssignedTo': z
+              .object({
+                id: z.string(),
+                displayName: z.string(),
+                uniqueName: z.string().optional(),
+              })
+              .passthrough()
+              .optional(),
+          })
+          .passthrough(),
+      })
+      .nullable(),
+  ),
+});
+export type AdoChildItem = NonNullable<z.infer<typeof workItemChildBatchResponse>['value'][number]>;
+
 /** Batch read of work items with only who they are assigned to. */
 export const workItemAssigneeBatchResponse = z.object({
   value: z.array(

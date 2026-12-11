@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
+// Where the dev API runs; API_PORT moves it off 3000 when another app holds that port.
+const apiTarget = `http://127.0.0.1:${process.env.API_PORT ?? 3000}`;
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
@@ -13,13 +16,13 @@ export default defineConfig({
     allowedHosts: ['.ngrok-free.dev', '.ngrok-free.app'],
     proxy: {
       // Keep the Host header so the session cookie set by the API stays first-party.
-      '/api': { target: 'http://127.0.0.1:3000', changeOrigin: false },
+      '/api': { target: apiTarget, changeOrigin: false },
     },
   },
   preview: {
     port: 4173,
     proxy: {
-      '/api': { target: 'http://127.0.0.1:3000', changeOrigin: false },
+      '/api': { target: apiTarget, changeOrigin: false },
     },
   },
   build: {

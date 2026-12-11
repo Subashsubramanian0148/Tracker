@@ -288,6 +288,8 @@ export class SummaryService {
         model: this.config.GROQ_MODEL,
         temperature: 0.2,
         max_tokens: 3000,
+        // It only restates facts the page already shows, so little reasoning is needed: keeps it quick.
+        ...(this.config.GROQ_MODEL.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: TEAM_SYSTEM },

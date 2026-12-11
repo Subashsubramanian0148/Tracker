@@ -144,7 +144,7 @@ export function typeShortCode(type: string): string {
     case 'Task':
       return 'TASK';
     case 'Feature':
-      return 'FEAT';
+      return 'Feature';
     case 'Epic':
       return 'EPIC';
     default:

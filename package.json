@@ -20,7 +20,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
-    "start:local": "node --env-file=.env apps/api/dist/main.js"
+    "start:local": "node --env-file=.env apps/api/dist/main.js",
+    "vercel-build": "npm run build -w @ado-metrics/shared && npm run prisma:deploy -w @ado-metrics/api && npm run build -w @ado-metrics/api && npm run build -w @ado-metrics/web"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

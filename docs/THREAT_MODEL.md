@@ -1,5 +1,8 @@
 # Threat model
 
+> **Hosting moved to Vercel** (see [DEPLOYMENT.md](DEPLOYMENT.md)). Sections about the Azure network, Container Apps,
+> Key Vault, managed identity and the change queue describe the former Azure setup and no longer apply.
+
 Method: STRIDE per trust boundary. Review this document whenever a new boundary or data flow is
 added. Last reviewed: 2026-10-22.
 

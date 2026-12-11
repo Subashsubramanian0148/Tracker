@@ -1,9 +1,13 @@
 import clsx from 'clsx';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { PersonRef, WorkItemDetail } from '@ado-metrics/shared';
+import type { PersonRef, WorkItemDetail, WorkItemSummary } from '@ado-metrics/shared';
 import {
   Briefcase,
+  FolderTree,
+  Gauge,
+  Repeat,
+  Tag,
   CalendarClock,
   CircleDot,
   Clock,
@@ -176,6 +180,54 @@ export function StoryBody({
       label: 'Came to UX',
       value: item.reachedUxAt ? formatDate(item.reachedUxAt) : '—',
     },
+    // Where it sits in Azure DevOps, as on the work item there.
+    {
+      label: 'Area',
+      value: item.areaPath ? (
+        <span title={item.areaPath}>{item.areaPath}</span>
+      ) : (
+        <span className="text-ink-soft">—</span>
+      ),
+    },
+    {
+      label: 'Sprint',
+      value: item.iterationPath ? (
+        <span title={item.iterationPath}>
+          {item.iterationPath}
+          {item.iterationFromParent ? <span className="text-ink-soft"> (from parent)</span> : null}
+        </span>
+      ) : (
+        <span className="text-ink-soft">—</span>
+      ),
+    },
+    {
+      label: 'Efforts',
+      value:
+        item.effort != null ? (
+          <span className="tabular-nums">{item.effort}</span>
+        ) : (
+          <span className="text-ink-soft">—</span>
+        ),
+    },
+    ...(item.tags.length
+      ? [
+          {
+            label: 'Tags',
+            value: (
+              <span className="flex flex-wrap gap-1.5">
+                {item.tags.map((t) => (
+                  <span
+                    key={t}
+                    className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-ink/80"
+                  >
+                    {t}
+                  </span>
+                ))}
+              </span>
+            ),
+          },
+        ]
+      : []),
   ];
 
   const counts = (k: 'all' | EventKind) =>
@@ -288,6 +340,8 @@ export function StoryBody({
             ))}
           </dl>
         </section>
+
+        <ChildItems projectId={projectId} items={item.children} />
 
         <section aria-labelledby="story-blockers" className="mt-8">
           <h3
@@ -416,6 +470,97 @@ export function StoryBody({
         </section>
       </div>
     </>
+  );
+}
+
+/** The story's child items (tasks, bugs…): how many are done, and each one's state and owner. */
+function ChildItems({ projectId, items }: { projectId: string; items: WorkItemSummary[] }) {
+  // Open work first, then done; within each, in the order Azure DevOps lists them.
+  const sorted = [...items].sort(
+    (a, b) =>
+      Number(a.stateCategory === 'Completed') - Number(b.stateCategory === 'Completed') ||
+      Number(a.stateCategory === 'Removed') - Number(b.stateCategory === 'Removed'),
+  );
+  const done = items.filter((c) => c.stateCategory === 'Completed').length;
+  return (
+    <section aria-labelledby="story-children" className="mt-8">
+      <h3 id="story-children" className="flex items-center gap-2 text-sm font-semibold text-ink">
+        Child items
+        {items.length ? (
+          <span className="text-xs font-normal text-ink-soft tabular-nums">
+            {done} of {items.length} done
+          </span>
+        ) : null}
+      </h3>
+      {items.length === 0 ? (
+        <p className="mt-2 text-sm text-ink-soft">This story has no child items.</p>
+      ) : (
+        <>
+          <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-success transition-[width]"
+              style={{ width: `${(done / items.length) * 100}%` }}
+            />
+          </div>
+          <ul className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line">
+            {sorted.map((c) => {
+              const finished = c.stateCategory === 'Completed' || c.stateCategory === 'Removed';
+              return (
+                <li key={c.id}>
+                  <Link
+                    to={`/projects/${encodeURIComponent(projectId)}/work-items/${c.id}`}
+                    className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-muted/50"
+                  >
+                    {finished ? (
+                      <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
+                    ) : (
+                      <span
+                        aria-hidden
+                        className={clsx(
+                          'mx-[3px] size-2.5 shrink-0 rounded-full',
+                          c.stateCategory === 'Proposed' ? 'bg-ink/30' : 'bg-blue-500',
+                        )}
+                      />
+                    )}
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span
+                        className={clsx(
+                          'truncate',
+                          finished ? 'text-ink-soft line-through decoration-ink/30' : 'text-ink',
+                        )}
+                        title={c.title}
+                      >
+                        {c.title}
+                      </span>
+                      <span className="text-xs text-ink-soft tabular-nums">
+                        {c.type} · {c.id}
+                      </span>
+                    </span>
+                    {c.isDelayed && !finished ? (
+                      <span className="rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger">
+                        Delayed
+                      </span>
+                    ) : null}
+                    <span className="w-24 shrink-0 truncate text-right text-ink-soft">
+                      {c.state}
+                    </span>
+                    {c.assignedTo ? (
+                      <span title={c.assignedTo.displayName} className="shrink-0">
+                        <Avatar name={c.assignedTo.displayName} seed={c.assignedTo.id} size="xs" />
+                      </span>
+                    ) : (
+                      <span title="No one yet" className="grid size-6 shrink-0 place-items-center">
+                        <UserRound aria-hidden className="size-4 text-ink-soft" />
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -620,6 +765,10 @@ const FACT_ICONS: Record<string, LucideIcon> = {
   'Came to UX': LogIn,
   Started: Play,
   'Sprint ends': CalendarClock,
+  Area: FolderTree,
+  Sprint: Repeat,
+  Efforts: Gauge,
+  Tags: Tag,
 };
 function FactIcon({ label }: { label: string }) {
   const Icon = FACT_ICONS[label] ?? CircleDot;

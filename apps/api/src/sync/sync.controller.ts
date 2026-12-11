@@ -22,6 +22,7 @@ import {
 import type { Request } from 'express';
 import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, AppConfig } from '../config/config';
+import { runInBackground } from '../common/background';
 import { CurrentUser, Public, Roles, SkipCsrf } from '../common/decorators';
 import { safeEqual } from '../common/guards';
 import type { SessionUser } from '../common/session.types';
@@ -67,7 +68,7 @@ export class AdminSyncController {
       req,
     });
     if (!started) throw new ConflictException('A sync is already running');
-    void started.done.catch(() => undefined);
+    runInBackground(started.done);
     return started.run;
   }
 }

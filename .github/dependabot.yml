@@ -39,27 +39,3 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
-
-  # Dockerfile base image (node). Bumps the tag; pin the digest alongside it.
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-      time: "05:00"
-      timezone: Etc/UTC
-    labels: [dependencies, docker]
-    commit-message:
-      prefix: "chore(docker)"
-
-  # docker-compose.yml (postgres for local/DAST).
-  - package-ecosystem: docker-compose
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-      time: "05:00"
-      timezone: Etc/UTC
-    labels: [dependencies, docker]
-    commit-message:
-      prefix: "chore(docker)"

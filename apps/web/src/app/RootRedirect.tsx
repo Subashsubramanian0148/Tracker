@@ -1,4 +1,3 @@
-import { PROJECT_HOME } from '../lib/features';
 import { FolderSync } from 'lucide-react';
 import { Navigate } from 'react-router';
 import { ButtonLink } from '../components/ui/Button';
@@ -8,15 +7,13 @@ import { readPref, writePref } from '../lib/prefs';
 
 export function RootRedirect() {
   const me = useMe();
-  const last = readPref('lastProject');
   // First visit on this browser: start with the welcome checklist.
   if (readPref('welcomeSeen') === null) {
     writePref('welcomeSeen', '1');
     return <Navigate to="/welcome" replace />;
   }
-  const target = me.projects.find((p) => p.id === last) ?? me.projects[0];
-  if (target)
-    return <Navigate to={`/projects/${encodeURIComponent(target.id)}/${PROJECT_HOME}`} replace />;
+  // Home: every project at a glance, before going into one.
+  if (me.projects.length) return <Navigate to="/dashboard" replace />;
   return <NoProjects />;
 }
 

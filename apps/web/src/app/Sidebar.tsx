@@ -1,26 +1,28 @@
-import { BOARD_ONLY, SLIM_SECTIONS } from '../lib/features';
-import type { ProjectRef, ProjectSummary } from '@ado-metrics/shared';
+import type { ProjectSummary } from '@ado-metrics/shared';
 import clsx from 'clsx';
 import {
-  ChevronRight,
-  Folder,
+  ChevronDown,
+  Columns3,
+  House,
+  LayoutDashboard,
   ListTodo,
   LogOut,
-  ChevronDown,
   PanelLeft,
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { NavLink, useLocation } from 'react-router';
+import type { ReactNode } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { useLogout } from '../api/auth';
 import { IconButton } from '../components/ui/Button';
 import { Popover } from '../components/ui/Popover';
+import { Select } from '../components/ui/Select';
 import { Hint } from '../components/ui/Tooltip';
-import { LogoMark } from '../components/ui/icons';
+import { CoreWordmark, LogoMark } from '../components/ui/icons';
 import { Avatar } from '../components/ui/Avatar';
-import { canViewPeople, useMe } from '../lib/auth';
+import { useMe } from '../lib/auth';
 import { formatCompact } from '../lib/format';
+import { readPref } from '../lib/prefs';
 import { useMode } from './ModeSwitch';
 
 interface SidebarProps {
@@ -49,9 +51,14 @@ export function Sidebar({
   const me = useMe();
   const mode = useMode();
   const { pathname } = useLocation();
-  const [projectsOpen, setProjectsOpen] = useState(true);
-  // Explicit open/closed choices; projects without a choice follow "is active".
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const navigate = useNavigate();
+  // Overview and Board open the project you're in; from Home, the one you used last.
+  const last = readPref('lastProject');
+  const projectId = pathname.startsWith('/projects/')
+    ? activeProjectId
+    : (me.projects.find((p) => p.id === last)?.id ?? activeProjectId);
+  const base = projectId ? `/projects/${encodeURIComponent(projectId)}` : '';
+  const summary = summaries?.find((s) => s.id === projectId);
 
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-sidebar">
@@ -61,21 +68,53 @@ export function Sidebar({
           collapsed ? 'justify-center' : 'pr-3 pl-5',
         )}
       >
-        {collapsed ? null : (
+        {collapsed ? (
+          // Rail: only the Core mark. It also expands the sidebar, showing that icon on hover.
+          onToggleCollapsed ? (
+            <Hint content="Expand sidebar" side="right">
+              <button
+                type="button"
+                onClick={onToggleCollapsed}
+                aria-label="Expand sidebar"
+                className="group grid size-10 place-items-center rounded-xl hover:bg-surface/60"
+              >
+                <LogoMark className="size-6 group-hover:hidden group-focus-visible:hidden" />
+                <PanelLeft
+                  aria-hidden
+                  className="hidden size-4 text-muted-foreground group-hover:block group-focus-visible:block"
+                  strokeWidth={1.75}
+                />
+              </button>
+            </Hint>
+          ) : (
+            <Link to="/dashboard" onClick={onNavigate} aria-label="CORE by DesignFlow, home">
+              <LogoMark className="size-6" />
+            </Link>
+          )
+        ) : (
           <>
-            <LogoMark className="size-7" />
-            <span className="flex-1 font-display text-base font-bold tracking-tight">
-              DesignFlow
-            </span>
+            <Link
+              to="/dashboard"
+              onClick={onNavigate}
+              aria-label="CORE by DesignFlow, home"
+              className="flex flex-1 items-center gap-3 rounded-lg"
+            >
+              <span className="flex min-w-0 flex-col items-start gap-1">
+                <CoreWordmark className="text-lg" />
+                <span className="truncate text-[10px] leading-none font-medium text-muted-foreground">
+                  by DesignFlow
+                </span>
+              </span>
+            </Link>
           </>
         )}
-        {onToggleCollapsed ? (
+        {onToggleCollapsed && !collapsed ? (
           <IconButton
-            label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            label="Collapse sidebar"
             onClick={onToggleCollapsed}
-            className="size-8 text-muted-foreground"
+            className="size-7 text-muted-foreground"
           >
-            <PanelLeft aria-hidden className="size-[18px]" strokeWidth={1.75} />
+            <PanelLeft aria-hidden className="size-4" strokeWidth={1.75} />
           </IconButton>
         ) : null}
       </div>
@@ -102,56 +141,48 @@ export function Sidebar({
           ) : null}
 
           {mode === 'metrics' ? (
-            collapsed ? (
-              // One entry for all projects; it opens the current project.
-              activeProjectId ? (
-                <SideLink
-                  to={`/projects/${encodeURIComponent(activeProjectId)}/overview`}
-                  icon={Folder}
-                  collapsed
-                  active={pathname.startsWith('/projects/')}
-                  onNavigate={onNavigate}
-                >
-                  Projects
-                </SideLink>
-              ) : null
-            ) : (
-              <li className="pt-4">
-                {/* Section label that folds the project list. */}
-                <button
-                  type="button"
-                  onClick={() => setProjectsOpen((o) => !o)}
-                  aria-expanded={projectsOpen}
-                  className="mb-1 flex w-full items-center justify-between px-3 py-1 text-xs font-medium tracking-wide text-muted-foreground uppercase hover:text-ink"
-                >
-                  Projects
-                  <ChevronRight
-                    aria-hidden
-                    className={clsx('size-4 transition-transform', projectsOpen && 'rotate-90')}
+            <SideLink to="/dashboard" icon={House} collapsed={collapsed} onNavigate={onNavigate}>
+              Home
+            </SideLink>
+          ) : null}
+
+          {mode === 'metrics' && projectId ? (
+            <>
+              {me.projects.length > 1 && !collapsed ? (
+                <li className="px-1 pt-4 pb-1">
+                  <Select
+                    label="Project"
+                    value={projectId}
+                    onChange={(id) => {
+                      navigate(`/projects/${encodeURIComponent(id)}/overview`);
+                      onNavigate?.();
+                    }}
+                    options={me.projects.map((p) => ({ value: p.id, label: p.name }))}
                   />
-                </button>
-                {projectsOpen ? (
-                  <ul className="space-y-1">
-                    {me.projects.map((p) => {
-                      const isActive = p.id === activeProjectId;
-                      const open = expanded[p.id] ?? isActive;
-                      return (
-                        <ProjectGroup
-                          key={p.id}
-                          project={p}
-                          active={isActive}
-                          summary={summaries?.find((s) => s.id === p.id)}
-                          open={open}
-                          onToggle={() => setExpanded((x) => ({ ...x, [p.id]: !open }))}
-                          showPeople={canViewPeople(me.user)}
-                          onNavigate={onNavigate}
-                        />
-                      );
-                    })}
-                  </ul>
-                ) : null}
-              </li>
-            )
+                </li>
+              ) : null}
+              <SideLink
+                to={`${base}/overview`}
+                icon={LayoutDashboard}
+                collapsed={collapsed}
+                onNavigate={onNavigate}
+              >
+                Overview
+              </SideLink>
+              <SideLink
+                to={`${base}/board`}
+                icon={Columns3}
+                collapsed={collapsed}
+                active={
+                  pathname.startsWith(`${base}/board`) || pathname.startsWith(`${base}/work-items`)
+                }
+                count={summary?.workItemCount ? formatCompact(summary.workItemCount) : undefined}
+                countLabel={`${summary?.workItemCount ?? 0} work items`}
+                onNavigate={onNavigate}
+              >
+                Board
+              </SideLink>
+            </>
           ) : null}
         </ul>
       </nav>
@@ -167,12 +198,17 @@ function SideLink({
   children,
   collapsed,
   active,
+  count,
+  countLabel,
   onNavigate,
 }: {
   to: string;
   icon: LucideIcon;
   children: string;
   collapsed: boolean;
+  /** Small number at the right, e.g. how many work items. */
+  count?: string;
+  countLabel?: string;
   /** Overrides route matching (e.g. a project icon is active on any of its pages). */
   active?: boolean;
   onNavigate?: () => void;
@@ -191,7 +227,12 @@ function SideLink({
       }
     >
       <Icon aria-hidden className={ICON} strokeWidth={1.75} />
-      {collapsed ? null : children}
+      {collapsed ? null : <span className="flex-1 truncate">{children}</span>}
+      {!collapsed && count ? (
+        <span className="text-xs text-muted-foreground tabular-nums" aria-label={countLabel}>
+          {count}
+        </span>
+      ) : null}
     </NavLink>
   );
   return (
@@ -204,106 +245,6 @@ function SideLink({
       ) : (
         link
       )}
-    </li>
-  );
-}
-
-function ProjectGroup({
-  project,
-  active,
-  summary,
-  open,
-  onToggle,
-  showPeople,
-  onNavigate,
-}: {
-  project: ProjectRef;
-  active: boolean;
-  summary: ProjectSummary | undefined;
-  open: boolean;
-  onToggle: () => void;
-  showPeople: boolean;
-  onNavigate?: () => void;
-}) {
-  const { pathname } = useLocation();
-  const base = `/projects/${encodeURIComponent(project.id)}`;
-  const listId = `proj-nav-${project.id}`;
-  const children: {
-    to: string;
-    label: string;
-    count?: string;
-    countLabel?: string;
-    alsoActive?: string;
-  }[] = [
-    { to: `${base}/overview`, label: 'Overview' },
-    {
-      to: `${base}/board`,
-      label: 'Board',
-      alsoActive: `${base}/work-items`,
-      count: summary?.workItemCount ? formatCompact(summary.workItemCount) : undefined,
-      countLabel: `${summary?.workItemCount ?? 0} work items`,
-    },
-    { to: `${base}/sprints`, label: 'Sprints' },
-    {
-      to: `${base}/delays`,
-      label: 'Delays',
-      count: summary?.openDelayCount ? formatCompact(summary.openDelayCount) : undefined,
-      countLabel: `${summary?.openDelayCount ?? 0} open delays`,
-    },
-  ];
-  if (showPeople) children.push({ to: `${base}/people`, label: 'People' });
-  const visible = BOARD_ONLY ? children.filter((c) => SLIM_SECTIONS.includes(c.label)) : children;
-
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-controls={listId}
-        className={clsx(ITEM, ITEM_IDLE, active && 'font-medium text-ink')}
-      >
-        <Folder aria-hidden className={ICON} strokeWidth={1.75} />
-        <span className="flex-1 truncate">{project.name}</span>
-        <ChevronDown
-          aria-hidden
-          className={clsx(
-            'size-4 shrink-0 text-muted-foreground transition-transform',
-            !open && '-rotate-90',
-          )}
-        />
-      </button>
-      {open ? (
-        // Pages hang off a thin guide line under the folder icon.
-        <ul id={listId} className="mt-1 mb-1 ml-[21px] space-y-1 border-l border-line-strong pl-3">
-          {visible.map((c) => (
-            <li key={c.to}>
-              <NavLink
-                to={c.to}
-                onClick={onNavigate}
-                className={({ isActive }) =>
-                  clsx(
-                    'flex h-9 items-center justify-between gap-2 rounded-lg px-3 text-sm transition-colors',
-                    isActive || (c.alsoActive && pathname.startsWith(c.alsoActive))
-                      ? ITEM_ACTIVE
-                      : ITEM_IDLE,
-                  )
-                }
-              >
-                {c.label}
-                {c.count ? (
-                  <span
-                    className="text-xs text-muted-foreground tabular-nums"
-                    aria-label={c.countLabel}
-                  >
-                    {c.count}
-                  </span>
-                ) : null}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </li>
   );
 }

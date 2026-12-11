@@ -1,9 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import {
-  EnvironmentCredential,
-  ManagedIdentityCredential,
-  type TokenCredential,
-} from '@azure/identity';
+import { EnvironmentCredential, type TokenCredential } from '@azure/identity';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { z } from 'zod';
 import { APP_CONFIG, AppConfig } from '../config/config';
@@ -28,6 +24,8 @@ import {
   workItemRelationsResponse,
   workItemAreaBatchResponse,
   workItemAssigneeBatchResponse,
+  workItemChildBatchResponse,
+  type AdoChildItem,
 } from './ado.schemas';
 import { REVISION_FIELDS } from './fields';
 
@@ -52,7 +50,7 @@ type Auth = { kind: 'bearer'; token: string } | { kind: 'service' };
 
 /**
  * Minimal Azure DevOps REST client.
- * - Service calls use a managed identity (prod) or service principal; PAT only outside production.
+ * - Service calls use a personal access token or a service principal.
  * - Every URL is built from the configured org URL with encoded path segments (no SSRF surface).
  * - 429/5xx are retried with backoff, honouring Retry-After.
  */
@@ -62,14 +60,7 @@ export class AdoClient {
   private readonly credential: TokenCredential | null;
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
-    this.credential =
-      config.ADO_AUTH === 'managed-identity'
-        ? new ManagedIdentityCredential(
-            config.AZURE_CLIENT_ID ? { clientId: config.AZURE_CLIENT_ID } : {},
-          )
-        : config.ADO_AUTH === 'client-secret'
-          ? new EnvironmentCredential()
-          : null;
+    this.credential = config.ADO_AUTH === 'client-secret' ? new EnvironmentCredential() : null;
   }
 
   // ---- Delegated (signed-in user) -------------------------------------------------------
@@ -226,6 +217,49 @@ export class AdoClient {
       }
     }
     return out;
+  }
+
+  /** Ids of a work item's direct children, from its hierarchy links. */
+  private async childIds(projectId: string, workItemId: number): Promise<number[]> {
+    const res = await this.get(
+      `${seg(projectId)}/_apis/wit/workitems/${workItemId}`,
+      { $expand: 'relations' },
+      workItemRelationsResponse,
+    );
+    return (res.relations ?? [])
+      .filter((r) => r.rel === 'System.LinkTypes.Hierarchy-Forward')
+      .map((r) => Number(/\/workItems\/(\d+)$/i.exec(r.url)?.[1]))
+      .filter((n) => Number.isSafeInteger(n));
+  }
+
+  /**
+   * A work item's direct children in any area, read live. The sync only mirrors the team's own
+   * areas, so children owned by other teams (e.g. dev tasks under a Feature) are only here.
+   */
+  async childItems(projectId: string, workItemId: number): Promise<AdoChildItem[]> {
+    const ids = await this.childIds(projectId, workItemId);
+    if (!ids.length) return [];
+    const res = await this.get(
+      `${seg(projectId)}/_apis/wit/workitems`,
+      {
+        ids: ids.slice(0, 200).join(','),
+        fields: [
+          'System.WorkItemType',
+          'System.Title',
+          'System.State',
+          'System.AreaPath',
+          'System.IterationPath',
+          'System.CreatedDate',
+          'System.ChangedDate',
+          'Microsoft.VSTS.Common.ActivatedDate',
+          'Microsoft.VSTS.Common.ClosedDate',
+          'System.AssignedTo',
+        ].join(','),
+        errorPolicy: 'omit',
+      },
+      workItemChildBatchResponse,
+    );
+    return res.value.filter((v): v is AdoChildItem => !!v);
   }
 
   /** People assigned to a work item's direct children (any area), one entry per child. */

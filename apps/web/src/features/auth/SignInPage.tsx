@@ -8,13 +8,14 @@ import {
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
+import { CoreWordmark } from '../../components/ui/icons';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { safeReturnTo } from '../../api/client';
 
-// Sign-in page accent: one blue, used in tints.
-const BLUE = '#2563EB';
-const SKY = '#1E9BE6';
+// Sign-in page accent: the DesignFlow theme colour (orange), used in tints.
+const BRAND = 'var(--color-primary)';
+const BRIGHT = 'var(--color-brand-bright)';
 
 /** Microsoft's four-square mark, drawn inline so the page loads nothing from outside. */
 function MicrosoftMark() {
@@ -41,7 +42,7 @@ const STAGE_COLORS = ['#9CA3AF', 'var(--color-danger)', '#EAB308', '#16A34A'] as
 
 type NoticeKind = 'start' | 'rework' | 'done';
 const NOTICE: Record<NoticeKind, { icon: LucideIcon; tone: string; label: string }> = {
-  start: { icon: Play, tone: 'bg-[#E6EFFD] text-[#2563EB]', label: 'Started' },
+  start: { icon: Play, tone: 'bg-brand-soft text-primary', label: 'Started' },
   rework: { icon: RotateCcw, tone: 'bg-[#FFF4E0] text-[#B45309]', label: 'Sent back' },
   done: { icon: CircleCheck, tone: 'bg-[#067647] text-white', label: 'Completed' },
 };
@@ -239,9 +240,9 @@ function DashboardMock() {
 
   return (
     <div className="relative mx-auto w-full max-w-sm">
-      <div className="rounded-2xl border border-[#E3ECFB] bg-white/90 p-5 shadow-[0_20px_50px_-20px_rgba(37,99,235,0.35)] backdrop-blur">
+      <div className="rounded-2xl border border-[#FDE3CC] bg-white/90 p-5 shadow-[0_20px_50px_-20px_rgba(234,88,12,0.35)] backdrop-blur">
         <div className="flex items-center gap-3">
-          <span className="flex size-9 items-center justify-center rounded-full bg-[#E6EFFD]">
+          <span className="flex size-9 items-center justify-center rounded-full bg-brand-soft">
             <img src="/core-mark.png" alt="" className="size-6" />
           </span>
           <div className="min-w-0 flex-1">
@@ -250,10 +251,10 @@ function DashboardMock() {
               {[info?.team ?? 'UX Team', info?.sprint].filter(Boolean).join(' · ')}
             </p>
           </div>
-          <span className="flex items-center gap-2 rounded-full bg-[#E6EFFD] px-2 py-1 text-[12px] font-medium text-[#2563EB]">
+          <span className="flex items-center gap-2 rounded-full bg-brand-soft px-2 py-1 text-[12px] font-medium text-primary">
             <span className="relative flex size-2">
-              <span className="absolute inset-0 animate-ping rounded-full bg-[#2563EB] opacity-60" />
-              <span className="relative size-2 rounded-full bg-[#2563EB]" />
+              <span className="absolute inset-0 animate-ping rounded-full bg-primary opacity-60" />
+              <span className="relative size-2 rounded-full bg-primary" />
             </span>
             Live
           </span>
@@ -300,7 +301,7 @@ function Notice({ kind, text }: { kind: NoticeKind; text: string }) {
   const style = NOTICE[kind];
   const Icon = style.icon;
   return (
-    <div className="absolute -top-12 -right-8 flex max-w-72 animate-slide-up items-center gap-3 rounded-xl border border-[#E3ECFB] bg-white px-3 py-2 shadow-lg">
+    <div className="absolute -top-12 -right-8 flex max-w-72 animate-slide-up items-center gap-3 rounded-xl border border-[#FDE3CC] bg-white px-3 py-2 shadow-lg">
       <span
         className={`flex size-7 shrink-0 items-center justify-center rounded-full ${style.tone} ${kind === 'rework' ? 'animate-[ring_0.9s_ease-in-out_2]' : ''}`}
       >
@@ -324,7 +325,7 @@ export function SignInPage() {
   return (
     <main
       className="flex min-h-dvh"
-      style={{ backgroundImage: 'linear-gradient(180deg, #FFFFFF 0%, #EEF4FE 45%, #4C8DF0 100%)' }}
+      style={{ backgroundImage: 'linear-gradient(180deg, #FFFFFF 0%, #FFF4EA 45%, #F59152 100%)' }}
     >
       <div className="grid w-full flex-1 bg-white md:grid-cols-2">
         {/* Sign-in */}
@@ -332,9 +333,12 @@ export function SignInPage() {
           <span aria-hidden />
 
           <div className="my-12 w-full max-w-sm animate-slide-up text-center">
-            <img src="/core-logo.png?v=2" alt="CORE" className="mx-auto h-10 w-auto" />
+            <span className="flex flex-col items-center gap-1.5">
+              <CoreWordmark className="text-[34px]" />
+              <span className="text-xs font-medium text-ink-soft">by DesignFlow</span>
+            </span>
             <h1 className="mt-8 text-2xl font-semibold tracking-tight text-ink">
-              {signedOut ? 'You are signed out' : 'Log in to DesignFlow'}
+              {signedOut ? 'You are signed out' : 'Log in to CORE by DesignFlow'}
             </h1>
             <p className="mt-2 text-sm text-ink-soft">
               Welcome back. Use your company Microsoft account.
@@ -342,8 +346,8 @@ export function SignInPage() {
 
             <a
               href={href}
-              style={{ backgroundColor: BLUE }}
-              className="group mt-8 flex h-11 w-full items-center justify-center gap-3 rounded-lg text-sm font-medium text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.6)] transition hover:brightness-110"
+              style={{ backgroundColor: BRAND }}
+              className="group mt-8 flex h-11 w-full items-center justify-center gap-3 rounded-lg text-sm font-medium text-white shadow-[0_8px_20px_-8px_rgba(234,88,12,0.6)] transition hover:brightness-110"
             >
               <span className="flex size-6 items-center justify-center rounded bg-white">
                 <MicrosoftMark />
@@ -356,13 +360,13 @@ export function SignInPage() {
             </a>
 
             <div className="my-6 flex items-center gap-3 text-[12px] text-muted-foreground uppercase">
-              <span className="h-px flex-1 bg-[#E3ECFB]" />
+              <span className="h-px flex-1 bg-[#FDE3CC]" />
               No password needed
-              <span className="h-px flex-1 bg-[#E3ECFB]" />
+              <span className="h-px flex-1 bg-[#FDE3CC]" />
             </div>
 
-            <p className="flex items-start gap-2 rounded-lg border border-[#E3ECFB] bg-[#F5F8FE] px-4 py-3 text-left text-xs leading-relaxed text-ink-soft">
-              <ShieldCheck aria-hidden className="mt-1 size-4 shrink-0" style={{ color: BLUE }} />
+            <p className="flex items-start gap-2 rounded-lg border border-[#FDE3CC] bg-[#FFF7ED] px-4 py-3 text-left text-xs leading-relaxed text-ink-soft">
+              <ShieldCheck aria-hidden className="mt-1 size-4 shrink-0" style={{ color: BRAND }} />
               Only @cspl.com work accounts can sign in. Guest and personal accounts are turned away.
             </p>
           </div>
@@ -375,12 +379,12 @@ export function SignInPage() {
           aria-hidden
           className="relative m-3 hidden flex-col items-center justify-center overflow-hidden rounded-[20px] px-12 py-14 md:order-first md:flex"
           style={{
-            backgroundImage: 'linear-gradient(160deg, #F4F8FF 0%, #E6EFFD 55%, #D3E3FB 100%)',
+            backgroundImage: 'linear-gradient(160deg, #FFF8F1 0%, #FFEDD5 55%, #FED7AA 100%)',
           }}
         >
           <h2 className="text-center text-4xl font-bold tracking-tight text-ink">
             See your team’s work
-            <span className="block" style={{ color: SKY }}>
+            <span className="block" style={{ color: BRIGHT }}>
               clearly.
             </span>
           </h2>
@@ -396,7 +400,7 @@ export function SignInPage() {
                 key={text}
                 className="flex items-center gap-2 rounded-full border border-white/70 bg-white/60 px-3 py-2 backdrop-blur"
               >
-                <Icon aria-hidden className="size-4" style={{ color: BLUE }} />
+                <Icon aria-hidden className="size-4" style={{ color: BRAND }} />
                 {text}
               </li>
             ))}

@@ -99,7 +99,7 @@ function AppShell() {
 export function ShellSkeleton() {
   return (
     <div className="min-h-dvh p-0 sm:p-3 lg:h-dvh lg:p-4" role="status" aria-live="polite">
-      <span className="sr-only">Loading DesignFlow…</span>
+      <span className="sr-only">Loading CORE by DesignFlow…</span>
       <div className="flex h-full min-h-dvh gap-5 bg-surface p-5 sm:min-h-0 sm:rounded-[28px] sm:border sm:border-line">
         <Skeleton className="hidden w-60 shrink-0 rounded-[20px] lg:block" />
         <div className="flex flex-1 flex-col gap-5">

@@ -6,6 +6,7 @@ import {
   OnApplicationShutdown,
 } from '@nestjs/common';
 import { APP_CONFIG, AppConfig } from '../config/config';
+import { runInBackground } from '../common/background';
 import { SyncService } from './sync.service';
 
 const STARTUP_DELAY_MS = 2_000;
@@ -29,6 +30,8 @@ export class SyncScheduler implements OnApplicationBootstrap, OnApplicationShutd
       this.logger.warn('Background sync disabled (SYNC_DISABLED=true)');
       return;
     }
+    // On Vercel there is no process to keep timers in: Vercel Cron calls /api/cron/sync instead.
+    if (this.config.serverless) return;
     this.track(setTimeout(() => void this.safeRun('startup'), STARTUP_DELAY_MS));
     this.track(
       setInterval(() => void this.safeRun('schedule'), this.config.SYNC_INTERVAL_SECONDS * 1000),
@@ -40,9 +43,14 @@ export class SyncScheduler implements OnApplicationBootstrap, OnApplicationShutd
     for (const t of this.pending.values()) clearTimeout(t);
   }
 
-  /** Called by the webhook / change queue when a project's work items changed. */
+  /** Called by the ADO webhook when a project's work items changed. */
   notifyProjectChanged(projectId: string): void {
     if (this.config.SYNC_DISABLED) return;
+    // No debounce timer on Vercel (the function may be frozen): sync now, kept alive by waitUntil.
+    if (this.config.serverless) {
+      runInBackground(this.safeRun('webhook', projectId));
+      return;
+    }
     const existing = this.pending.get(projectId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {

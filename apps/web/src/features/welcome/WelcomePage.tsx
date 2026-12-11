@@ -88,9 +88,9 @@ export function WelcomePage() {
       ></div>
 
       <div className="relative mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-4 py-10 text-center">
-        <LogoMark className="mx-auto size-16 rounded-[18px] shadow-soft" />
+        <LogoMark className="mx-auto size-16" />
         <h1 className="mt-6 font-display text-3xl font-semibold tracking-tight text-ink">
-          Welcome to DesignFlow{firstName ? `, ${firstName}` : ''}!
+          Welcome to CORE by DesignFlow{firstName ? `, ${firstName}` : ''}!
         </h1>
         <p className="mt-2 text-sm text-ink-soft">
           Let's get you comfortable with the app in four quick steps.

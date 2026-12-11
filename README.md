@@ -17,7 +17,7 @@ measures how work actually flows:
 | [SECURITY.md](SECURITY.md) | Security controls (OSI layers, OWASP ASVS L2, ISO 27001 / SOC 2) |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | STRIDE threat model |
 | [docs/API.md](docs/API.md) | REST API reference |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Azure deployment, Entra ID and Azure DevOps setup, CI/CD |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Vercel deployment, Entra ID and Azure DevOps setup |
 
 ## Repository layout
 
@@ -25,14 +25,13 @@ measures how work actually flows:
 packages/shared   API contract (zod schemas + types) shared by API and web
 apps/api          NestJS 11 backend-for-frontend, Prisma 7 + PostgreSQL
 apps/web          React 19 + Vite + Tailwind single-page app
-infra/            Azure Bicep (internal-only Container Apps, PostgreSQL, Key Vault, ...)
+api/              Vercel serverless entry (wraps the NestJS app)
 .github/          CI/CD and security scanning workflows
 ```
 
 ## Local development
 
-Prerequisites: Node.js 22+ (Node 24 LTS recommended) and PostgreSQL 15+ (local install, Docker or
-`docker compose up db`).
+Prerequisites: Node.js 22+ (Node 24 LTS recommended) and PostgreSQL 15+ (e.g. `brew install postgresql@17`).
 
 ```bash
 npm ci
@@ -48,10 +47,9 @@ npm run dev:web                              # http://localhost:5173 (proxies /a
 With `AUTH_MODE=dev`, signing in shows a persona chooser (Admin, Manager, Team Lead, Designer).
 The server refuses to start in dev auth mode when `NODE_ENV=production`.
 
-To sync a real Azure DevOps organisation locally (with or without Docker), follow
+To sync a real Azure DevOps organisation locally, follow
 [docs/CONNECT_ADO_LOCALLY.md](docs/CONNECT_ADO_LOCALLY.md). It uses a read-only PAT with *Work Items: Read*
 and *Project and Team: Read*, and `npm run ado:check -w @ado-metrics/api` verifies it before syncing.
-PATs are refused in production, which uses a managed identity.
 
 ## Quality gates
 

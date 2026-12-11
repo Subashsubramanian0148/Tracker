@@ -11,13 +11,16 @@ import {
   type WorkItemSummary,
 } from '@ado-metrics/shared';
 import { AdoClient } from '../ado/ado.client';
+import type { AdoChildItem } from '../ado/ado.schemas';
+import { htmlToPlain, normalizeRevision, type NormalizedRevision } from '../ado/fields';
+import { commentSignals } from '../metrics/engine/comment-signals';
 import { ScopeService, type PersonVisibility } from '../common/scope.service';
 import type { SessionUser } from '../common/session.types';
 import type { Prisma } from '../generated/prisma/client';
 import { sprintsSpanned, type SprintWindow } from '../metrics/engine/delays';
 import { round } from '../metrics/engine/stats';
 import { PrismaService } from '../prisma/prisma.service';
-import { toDelayReason, toSummary, type WorkItemRow } from './mappers';
+import { isInternalTask, toDelayReason, toSummary, type WorkItemRow } from './mappers';
 import { SPRINT_SEPARATOR } from './mappers';
 import { BACKLOG_TYPES } from '../metrics/engine/delays';
 
@@ -68,6 +71,99 @@ export class WorkItemsService {
   }
 
   private featureOwnersCache = new Map<string, { at: number; data: FeatureOwners }>();
+  private liveChildrenCache = new Map<string, { at: number; data: AdoChildItem[] }>();
+
+  /**
+   * Adds the children the sync doesn't have: it mirrors only the team's areas, so tasks owned by
+   * other teams (e.g. dev or QA tasks under a Feature) are read live from ADO, cached 5 minutes.
+   * If ADO can't be reached, the synced children are returned as they are.
+   */
+  private async withLiveChildren(
+    projectId: string,
+    id: number,
+    synced: WorkItemSummary[],
+    sprints: ReadonlyMap<string, SprintWindow>,
+    vis: PersonVisibility,
+  ): Promise<WorkItemSummary[]> {
+    const key = `${projectId}:${id}`;
+    const hit = this.liveChildrenCache.get(key);
+    let live: AdoChildItem[];
+    if (hit && Date.now() - hit.at < 5 * 60_000) live = hit.data;
+    else {
+      try {
+        live = await this.ado.childItems(projectId, id);
+      } catch {
+        return synced;
+      }
+      this.liveChildrenCache.set(key, { at: Date.now(), data: live });
+    }
+    const have = new Set(synced.map((c) => c.id));
+    const missing = live.filter((c) => !have.has(c.id));
+    if (!missing.length) return synced;
+
+    const states = await this.prisma.workItemTypeState.findMany({
+      where: { projectId },
+      select: { workItemType: true, state: true, category: true },
+    });
+    const categoryOf = new Map(states.map((s) => [`${s.workItemType}|${s.state}`, s.category]));
+    const extra = missing
+      .filter(
+        (c) =>
+          categoryOf.get(`${c.fields['System.WorkItemType']}|${c.fields['System.State']}`) !==
+          'Removed',
+      )
+      .map((c): WorkItemSummary => {
+        const f = c.fields;
+        const type = f['System.WorkItemType'] ?? 'Task';
+        const state = f['System.State'] ?? '';
+        const iterationPath = f['System.IterationPath'] ?? null;
+        const internal = isInternalTask(iterationPath);
+        const due = internal
+          ? undefined
+          : iterationPath
+            ? sprints.get(iterationPath)?.finishDate
+            : undefined;
+        const category = (categoryOf.get(`${type}|${state}`) ??
+          guessCategory(state)) as StateCategory;
+        const who = f['System.AssignedTo'];
+        return {
+          id: c.id,
+          projectId,
+          type,
+          title: f['System.Title'] ?? `#${c.id}`,
+          state,
+          stateCategory: category,
+          boardColumn: null,
+          assignedTo: who
+            ? this.scope.personRef(
+                { id: who.id, displayName: who.displayName, uniqueName: who.uniqueName ?? '' },
+                vis,
+              )
+            : null,
+          iterationPath,
+          iterationFromParent: false,
+          internalTask: internal,
+          areaPath: f['System.AreaPath'] ?? null,
+          effort: null,
+          tags: [],
+          parentId: id,
+          createdDate:
+            f['System.CreatedDate'] ?? f['System.ChangedDate'] ?? new Date(0).toISOString(),
+          changedDate:
+            f['System.ChangedDate'] ?? f['System.CreatedDate'] ?? new Date(0).toISOString(),
+          activatedDate: f['Microsoft.VSTS.Common.ActivatedDate'] ?? null,
+          completedDate:
+            category === 'Completed' ? (f['Microsoft.VSTS.Common.ClosedDate'] ?? null) : null,
+          dueDate: due?.toISOString() ?? null,
+          cycleTimeDays: null,
+          leadTimeDays: null,
+          isDelayed: false,
+          delayFlags: [],
+          hasDelayReason: false,
+        };
+      });
+    return [...synced, ...extra].sort((a, b) => a.id - b.id);
+  }
 
   /**
    * For each open Feature in the project: the people assigned to its child items, read live
@@ -150,6 +246,326 @@ export class WorkItemsService {
     };
   }
 
+  /** The first day we have change history for, so the Overview knows how far back it can go. */
+  async historyStart(projectId: string): Promise<{ from: string | null }> {
+    const first = await this.prisma.workItemRevision.findFirst({
+      where: { projectId, rev: { gt: 1 } },
+      orderBy: { changedDate: 'asc' },
+      select: { changedDate: true },
+    });
+    return { from: first?.changedDate.toISOString() ?? null };
+  }
+
+  /**
+   * Every backlog item and Feature as it was at `at`, rebuilt from the saved Azure DevOps
+   * revisions: the last revision on or before `at` gives its title, state, assignee, column and
+   * sprint; the state history gives when it started and finished. Items made after `at`, or
+   * removed by then, are left out. Delay reasons are today's, so a past delay still shows why.
+   */
+  async asOf(
+    projectId: string,
+    at: Date,
+    teamId: string | undefined,
+    user: SessionUser,
+  ): Promise<WorkItemSummary[]> {
+    const rows = await this.prisma.workItem.findMany({
+      where: {
+        AND: [
+          { projectId, isDeleted: false, createdDate: { lte: at } },
+          { type: { in: [...BACKLOG_TYPES, 'Feature'] } },
+          await this.scope.teamWhere(projectId, teamId),
+        ],
+      },
+      include: CURRENT_REASON_COUNT,
+    });
+    if (!rows.length) return [];
+    const ids = rows.map((r) => r.id);
+    const [revisions, segments] = await Promise.all([
+      this.prisma.workItemRevision.findMany({
+        where: { projectId, workItemId: { in: ids }, changedDate: { lte: at } },
+        orderBy: [{ workItemId: 'asc' }, { rev: 'desc' }],
+        distinct: ['workItemId'],
+      }),
+      this.prisma.stateSegment.findMany({
+        where: { projectId, workItemId: { in: ids }, enteredAt: { lte: at } },
+        orderBy: { enteredAt: 'asc' },
+      }),
+    ]);
+    const lastRev = new Map(revisions.map((r) => [r.workItemId, r]));
+    const segsBy = new Map<number, typeof segments>();
+    const categoryOf = new Map<string, string>();
+    for (const sg of segments) {
+      segsBy.set(sg.workItemId, [...(segsBy.get(sg.workItemId) ?? []), sg]);
+      categoryOf.set(sg.state, sg.category);
+    }
+    for (const r of rows) if (!categoryOf.has(r.state)) categoryOf.set(r.state, r.stateCategory);
+
+    type Fields = {
+      title?: string;
+      state?: string;
+      type?: string;
+      boardColumn?: string | null;
+      iterationPath?: string | null;
+      areaPath?: string | null;
+      effort?: number | null;
+      tags?: string[];
+      parentId?: number | null;
+      isDeleted?: boolean;
+      assignedTo?: { id?: string; displayName?: string } | null;
+    };
+    const past = rows.flatMap((r) => {
+      const rev = lastRev.get(r.id);
+      const f = (rev?.fields ?? {}) as Fields;
+      if (f.isDeleted) return [];
+      const segs = segsBy.get(r.id) ?? [];
+      const seg = segs.at(-1);
+      const state = f.state ?? seg?.state ?? r.state;
+      const category = categoryOf.get(state) ?? seg?.category ?? r.stateCategory;
+      if (category === 'Removed') return [];
+      const activated = segs.find((x) => x.category === 'InProgress')?.enteredAt ?? null;
+      const completed = category === 'Completed' ? (seg?.enteredAt ?? r.completedDate) : null;
+      const hours = (a: Date | null, b: Date | null) =>
+        a && b ? (b.getTime() - a.getTime()) / 3_600_000 : null;
+      // The same finish as today keeps today's working-day figure; otherwise count the hours.
+      const sameFinish = completed && r.completedDate?.getTime() === completed.getTime();
+      return [
+        {
+          ...r,
+          type: f.type ?? r.type,
+          title: f.title ?? r.title,
+          state,
+          stateCategory: category,
+          boardColumn: f.boardColumn ?? null,
+          iterationPath: f.iterationPath ?? r.iterationPath,
+          areaPath: f.areaPath ?? r.areaPath,
+          effort: f.effort ?? null,
+          tags: f.tags ?? r.tags,
+          parentId: f.parentId ?? r.parentId,
+          assignedToId: f.assignedTo === undefined ? r.assignedToId : (f.assignedTo?.id ?? null),
+          changedDate: rev?.changedDate ?? seg?.enteredAt ?? r.createdDate,
+          activatedDate: activated,
+          completedDate: completed,
+          cycleTimeHours: sameFinish ? r.cycleTimeHours : hours(activated, completed),
+          leadTimeHours: sameFinish ? r.leadTimeHours : hours(r.createdDate, completed),
+          isDelayed: false,
+          delayFlags: [],
+        },
+      ];
+    });
+    return this.summaries(projectId, past, user);
+  }
+
+  /**
+   * A work item read straight from Azure DevOps, for items the sync doesn't keep. Read-only:
+   * state history, comments, links and children are all live; nothing is stored. Throws the same
+   * 404 as a missing item when ADO doesn't have it or it belongs to another project.
+   */
+  private async liveDetail(
+    projectId: string,
+    id: number,
+    user: SessionUser,
+  ): Promise<WorkItemDetail> {
+    const notFound = () => new NotFoundException('Work item not found');
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { name: true },
+    });
+    if (!project) throw notFound();
+    const raw = await this.ado.listWorkItemRevisions(projectId, id).catch(() => null);
+    const latestRaw = raw?.[raw.length - 1];
+    // Same 404 for "missing" and "in another project" prevents cross-project id probing.
+    if (!raw?.length || latestRaw?.fields['System.TeamProject'] !== project.name) throw notFound();
+    const revs = raw
+      .map(normalizeRevision)
+      .filter((r): r is NormalizedRevision => r !== null)
+      .sort((a, b) => a.rev - b.rev);
+    const latest = revs[revs.length - 1];
+    if (!latest || latest.snapshot.isDeleted) throw notFound();
+    const snap = latest.snapshot;
+
+    const [vis, states, iterations, relations, comments] = await Promise.all([
+      this.scope.personVisibility(user, projectId),
+      this.prisma.workItemTypeState.findMany({
+        where: { projectId, workItemType: snap.type },
+        select: { state: true, category: true },
+      }),
+      this.prisma.iteration.findMany({
+        where: { projectId, startDate: { not: null }, finishDate: { not: null } },
+      }),
+      this.ado.listRelations(projectId, id).catch(() => ({ parentId: null, attachments: [] })),
+      this.ado.listComments(projectId, id).catch(() => []),
+    ]);
+    const sprints = new Map<string, SprintWindow>(
+      iterations.map((it) => [
+        it.path,
+        { path: it.path, startDate: it.startDate!, finishDate: it.finishDate! },
+      ]),
+    );
+    const categoryOf = (state: string) =>
+      (states.find((x) => x.state === state)?.category as StateCategory | undefined) ??
+      guessCategory(state);
+    const ref = (p: { id: string; displayName: string; uniqueName: string } | null) =>
+      this.scope.personRef(p, vis);
+
+    // State history: a new segment each time the state changes.
+    const stateTimeline: WorkItemDetail['stateTimeline'] = [];
+    for (const r of revs) {
+      const last = stateTimeline[stateTimeline.length - 1];
+      if (last?.state === r.snapshot.state) continue;
+      const at = r.changedDate.toISOString();
+      if (last) {
+        last.exitedAt = at;
+        last.durationHours = round((Date.parse(at) - Date.parse(last.enteredAt)) / 3_600_000)!;
+      }
+      stateTimeline.push({
+        state: r.snapshot.state,
+        category: categoryOf(r.snapshot.state),
+        enteredAt: at,
+        exitedAt: null,
+        durationHours: 0,
+      });
+    }
+    const open = stateTimeline[stateTimeline.length - 1];
+    if (open) open.durationHours = round((Date.now() - Date.parse(open.enteredAt)) / 3_600_000)!;
+    const timeInState = new Map<
+      string,
+      { state: string; category: StateCategory; hours: number }
+    >();
+    for (const seg of stateTimeline) {
+      const t = timeInState.get(seg.state) ?? {
+        state: seg.state,
+        category: seg.category,
+        hours: 0,
+      };
+      t.hours = round(t.hours + seg.durationHours)!;
+      timeInState.set(seg.state, t);
+    }
+    const category = categoryOf(snap.state);
+    const activated = stateTimeline.find((x) => x.category === 'InProgress')?.enteredAt ?? null;
+    const completed =
+      category === 'Completed' ? (open?.enteredAt ?? latest.changedDate.toISOString()) : null;
+
+    // Who changed the assignee or the Blocked flag, for the activity list.
+    const changes: WorkItemDetail['changes'] = [];
+    for (let i = 1; i < revs.length; i++) {
+      const [a, b] = [revs[i - 1]!, revs[i]!];
+      const base = {
+        rev: b.rev,
+        changedAt: b.changedDate.toISOString(),
+        changedBy: ref(b.changedBy),
+        afterWorkStarted: !!activated && b.changedDate.toISOString() >= activated,
+        isScopeChange: false,
+      };
+      if ((a.snapshot.assignedTo?.id ?? null) !== (b.snapshot.assignedTo?.id ?? null))
+        changes.push({
+          ...base,
+          kind: 'ASSIGNEE',
+          field: 'Assigned To',
+          oldValue: a.snapshot.assignedTo?.displayName ?? null,
+          newValue: b.snapshot.assignedTo?.displayName ?? null,
+        });
+      if (a.snapshot.blocked !== b.snapshot.blocked)
+        changes.push({
+          ...base,
+          kind: 'BLOCKED',
+          field: 'Blocked',
+          oldValue: a.snapshot.blocked ? 'Yes' : 'No',
+          newValue: b.snapshot.blocked ? 'Yes' : 'No',
+        });
+    }
+
+    // The parent: from our copy when synced, else its title from ADO.
+    let story: WorkItemDetail['story'] = null;
+    if (relations.parentId) {
+      const synced = await this.prisma.workItem.findFirst({
+        where: { id: relations.parentId, projectId },
+        select: { id: true, title: true, type: true },
+      });
+      const text = synced ? null : await this.ado.getWorkItemText(projectId, relations.parentId);
+      const p =
+        synced ??
+        (text?.title ? { id: relations.parentId, title: text.title, type: text.type ?? '' } : null);
+      if (p) story = { ...p, createdBy: null };
+    }
+
+    const iterationPath = snap.iterationPath;
+    const internal = isInternalTask(iterationPath);
+    const due = internal || !iterationPath ? undefined : sprints.get(iterationPath)?.finishDate;
+    return {
+      id,
+      projectId,
+      type: snap.type,
+      title: snap.title,
+      state: snap.state,
+      stateCategory: category,
+      boardColumn: snap.boardColumn ?? null,
+      assignedTo: ref(snap.assignedTo),
+      iterationPath,
+      iterationFromParent: false,
+      internalTask: internal,
+      areaPath: snap.areaPath,
+      effort: snap.effort,
+      tags: snap.tags,
+      parentId: relations.parentId,
+      createdDate: snap.createdDate,
+      changedDate: latest.changedDate.toISOString(),
+      activatedDate: activated,
+      completedDate: completed,
+      dueDate: due?.toISOString() ?? null,
+      cycleTimeDays: null,
+      leadTimeDays: null,
+      isDelayed: false,
+      delayFlags: [],
+      hasDelayReason: false,
+      description: latest.descriptionText,
+      acceptanceCriteria: latest.acceptanceCriteriaText,
+      url: this.ado.workItemUrl(project.name, id),
+      stateTimeline,
+      timeInState: [...timeInState.values()],
+      changes,
+      estimate: {
+        effort: snap.effort,
+        initialEffort: revs.find((r) => r.snapshot.effort != null)?.snapshot.effort ?? null,
+        originalEstimateHours: snap.originalEstimate,
+        completedWorkHours: snap.completedWork,
+        remainingWorkHours: snap.remainingWork,
+        estimateVsActualRatio: null,
+      },
+      blockedHours: 0,
+      reopenCount: 0,
+      sprintsSpanned: iterationPath ? [iterationPath] : [],
+      delayReasons: [],
+      children: await this.withLiveChildren(projectId, id, [], sprints, vis),
+      comments: comments.flatMap((c) => {
+        const text = htmlToPlain(c.text);
+        if (!text) return [];
+        return [
+          {
+            id: c.id,
+            author: c.createdBy
+              ? ref({
+                  id: c.createdBy.id,
+                  displayName: c.createdBy.displayName,
+                  uniqueName: c.createdBy.uniqueName.toLowerCase(),
+                })
+              : null,
+            createdAt: new Date(c.createdDate).toISOString(),
+            text,
+            signals: commentSignals(text),
+            ignored: false,
+          },
+        ];
+      }),
+      commentDelayDays: 0,
+      dismissal: null,
+      attachments: relations.attachments,
+      createdBy: ref(revs[0]?.changedBy ?? null),
+      story,
+      ba: null,
+      reachedUxAt: null,
+    };
+  }
+
   async summaries(
     projectId: string,
     rows: (WorkItemRow & { assignedToId: string | null; _count: { delayReasons: number } })[],
@@ -187,8 +603,9 @@ export class WorkItemsService {
         attachments: { orderBy: { name: 'asc' } },
       },
     });
-    // Same 404 for "missing" and "in another project" prevents cross-project id probing.
-    if (!item) throw new NotFoundException('Work item not found');
+    // Not synced: the sync keeps only the team's own areas, so items in another team's area
+    // (e.g. a BA task under a UX story) are read live from Azure DevOps instead.
+    if (!item) return this.liveDetail(projectId, id, user);
 
     const children = await this.prisma.workItem.findMany({
       where: { projectId, parentId: id, isDeleted: false },
@@ -311,7 +728,13 @@ export class WorkItemsService {
       reopenCount: item.reopenCount,
       sprintsSpanned: sprintsSpanned(item, sprints),
       delayReasons: item.delayReasons.map(toDelayReason),
-      children: await this.summaries(projectId, children, user, vis),
+      children: await this.withLiveChildren(
+        projectId,
+        id,
+        await this.summaries(projectId, children, user, vis),
+        sprints,
+        vis,
+      ),
       comments: item.comments.map((c) => ({
         id: c.commentId,
         author: this.scope.personRef(
@@ -396,3 +819,13 @@ export class WorkItemsService {
 }
 
 export type FeatureOwners = Record<number, { id: string; displayName: string }[]>;
+
+/** A state's category when ADO's state list doesn't have it (e.g. another team's custom state). */
+function guessCategory(state: string): StateCategory {
+  const s = state.toLowerCase();
+  if (s === 'removed') return 'Removed';
+  if (['done', 'closed', 'completed'].includes(s)) return 'Completed';
+  if (s === 'resolved') return 'Resolved';
+  if (['new', 'to do', 'proposed', 'approved'].includes(s)) return 'Proposed';
+  return 'InProgress';
+}

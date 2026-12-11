@@ -25,3 +25,6 @@ apps/api/src/generated/
 
 # Local assistant/editor settings
 .claude/
+
+# Vercel CLI link
+.vercel

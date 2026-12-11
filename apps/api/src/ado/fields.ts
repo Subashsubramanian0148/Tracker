@@ -23,6 +23,8 @@ export const F = {
   effort: 'Microsoft.VSTS.Scheduling.Effort',
   storyPoints: 'Microsoft.VSTS.Scheduling.StoryPoints',
   size: 'Microsoft.VSTS.Scheduling.Size',
+  /** This organisation's own "Efforts" field (on Tasks), used when the standard ones are empty. */
+  customEfforts: 'Custom.Efforts',
   originalEstimate: 'Microsoft.VSTS.Scheduling.OriginalEstimate',
   remainingWork: 'Microsoft.VSTS.Scheduling.RemainingWork',
   completedWork: 'Microsoft.VSTS.Scheduling.CompletedWork',
@@ -103,7 +105,8 @@ export function normalizeRevision(raw: ReportingRevision): NormalizedRevision | 
       createdDate: created.toISOString(),
       tags: parseTags(f[F.tags]),
       parentId: num(f[F.parent]),
-      effort: num(f[F.effort]) ?? num(f[F.storyPoints]) ?? num(f[F.size]),
+      effort:
+        num(f[F.effort]) ?? num(f[F.storyPoints]) ?? num(f[F.size]) ?? num(f[F.customEfforts]),
       originalEstimate: num(f[F.originalEstimate]),
       remainingWork: num(f[F.remainingWork]),
       completedWork: num(f[F.completedWork]),

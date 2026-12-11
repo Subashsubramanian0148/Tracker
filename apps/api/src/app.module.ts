@@ -17,6 +17,7 @@ import { HealthController } from './health/health.controller';
 import { ShowcaseController } from './health/showcase.controller';
 import { PrismaModule } from './prisma/prisma.module';
 import { RetentionService } from './retention/retention.service';
+import { CronController } from './sync/cron.controller';
 import { SyncModule } from './sync/sync.module';
 // Tasks mode is parked; the module, tables and data stay. Uncomment (and set TASKS_ENABLED in
 // apps/web/src/lib/features.ts) to bring it back.
@@ -75,7 +76,7 @@ function hasPrettyLogger(): boolean {
     // TasksModule,
     WorkItemsModule,
   ],
-  controllers: [HealthController, ShowcaseController, AdminAuditController],
+  controllers: [HealthController, ShowcaseController, AdminAuditController, CronController],
   providers: [
     RetentionService,
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },

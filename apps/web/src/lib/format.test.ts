@@ -61,6 +61,7 @@ describe('format', () => {
   it('maps work item types to short codes', () => {
     expect(typeShortCode('Product Backlog Item')).toBe('PBI');
     expect(typeShortCode('Bug')).toBe('BUG');
+    expect(typeShortCode('Feature')).toBe('Feature');
     expect(typeShortCode('Impediment')).toBe('IMPE');
   });
 

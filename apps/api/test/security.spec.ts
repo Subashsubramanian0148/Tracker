@@ -17,7 +17,6 @@ import type { SessionUser } from '../src/common/session.types';
 import { ZodPipe } from '../src/common/zod-validation.pipe';
 import { configureHttp } from '../src/http-security';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { bodyText, parseServiceBusUrl } from '../src/sync/change-queue.consumer';
 import { projectIdFromServiceHook } from '../src/sync/service-hook';
 
 const PROJECT = '6f0e8a4b-2a6c-4d1e-9f3b-1c2d3e4f5a6b';
@@ -280,17 +279,8 @@ describe('configuration guard rails', () => {
     PUBLIC_BASE_URL: 'https://metrics.contoso.com',
   };
 
-  it('refuses dev auth and PAT auth in production', () => {
+  it('refuses dev auth in production', () => {
     expect(() => loadConfig(prod)).toThrow(/AUTH_MODE.*not allowed in production/s);
-    expect(() =>
-      loadConfig({
-        ...prod,
-        AUTH_MODE: 'entra',
-        ENTRA_TENANT_ID: '11111111-1111-4111-8111-111111111111',
-        ENTRA_CLIENT_ID: '22222222-2222-4222-8222-222222222222',
-        ENTRA_CLIENT_SECRET: 's',
-      }),
-    ).toThrow(/ADO_AUTH.*PAT auth is not allowed/s);
   });
 
   it('requires https and a strong session secret', () => {
@@ -300,7 +290,7 @@ describe('configuration guard rails', () => {
         ...prod,
         PUBLIC_BASE_URL: 'http://metrics.contoso.com',
         AUTH_MODE: 'entra',
-        ADO_AUTH: 'managed-identity',
+        ADO_AUTH: 'client-secret',
       }),
     ).toThrow(/must be https/);
   });
@@ -314,7 +304,7 @@ describe('configuration guard rails', () => {
     const entra = {
       ...prod,
       AUTH_MODE: 'entra',
-      ADO_AUTH: 'managed-identity',
+      ADO_AUTH: 'client-secret',
       ENTRA_TENANT_ID: '11111111-1111-4111-8111-111111111111',
       ENTRA_CLIENT_ID: '22222222-2222-4222-8222-222222222222',
       ENTRA_CLIENT_SECRET: 's',
@@ -327,24 +317,6 @@ describe('configuration guard rails', () => {
       loadConfig({ ...entra, DATABASE_URL: 'postgresql://u:p@db.example:5432/db?sslmode=require' }),
     ).toThrow(/verify-full/);
     expect(() => loadConfig({ ...entra, SESSION_SECRET: 'x'.repeat(48) })).toThrow(/64/);
-  });
-
-  it('only accepts an https Service Bus queue URL for the change queue', () => {
-    const sb = { ...baseEnv, CHANGE_QUEUE_KIND: 'servicebus' };
-    expect(() =>
-      loadConfig({ ...sb, CHANGE_QUEUE_URL: 'https://ns1.servicebus.windows.net/ado-changes' }),
-    ).not.toThrow();
-    for (const bad of [
-      'http://ns1.servicebus.windows.net/q',
-      'https://evil.example/q',
-      'https://ns1.servicebus.windows.net/',
-    ]) {
-      expect(() => loadConfig({ ...sb, CHANGE_QUEUE_URL: bad })).toThrow(/CHANGE_QUEUE_URL/);
-    }
-    expect(parseServiceBusUrl('https://ns1.servicebus.windows.net/ado-changes')).toEqual({
-      host: 'ns1.servicebus.windows.net',
-      queue: 'ado-changes',
-    });
   });
 
   it('never prints secret values in configuration errors', () => {
@@ -392,15 +364,6 @@ describe('input handling helpers', () => {
       }),
     ).toBeNull();
     expect(projectIdFromServiceHook('garbage')).toBeNull();
-    // Service Bus delivers the same hook as an object, a string or bytes depending on the sender.
-    const hook = {
-      eventType: 'workitem.updated',
-      resourceContainers: { project: { id: PROJECT } },
-    };
-    for (const body of [hook, JSON.stringify(hook), Buffer.from(JSON.stringify(hook))]) {
-      expect(projectIdFromServiceHook(JSON.parse(bodyText(body)!))).toBe(PROJECT);
-    }
-    expect(bodyText(undefined)).toBeNull();
   });
 
   it('chains audit hashes so any edit is detectable', () => {

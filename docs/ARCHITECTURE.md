@@ -1,5 +1,8 @@
 # Architecture
 
+> **Hosting moved to Vercel** (see [DEPLOYMENT.md](DEPLOYMENT.md)). Sections about the Azure network, Container Apps,
+> Key Vault, managed identity and the change queue describe the former Azure setup and no longer apply.
+
 ## Overview
 
 Delivery Insights runs as a single container. A **NestJS backend-for-frontend (BFF)** serves the

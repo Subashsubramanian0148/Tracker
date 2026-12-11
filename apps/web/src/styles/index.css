@@ -2,7 +2,7 @@
 @import 'tw-animate-css';
 
 /*
- * Theme: DesignFlow blue, built on the tweakcn base (cmie97f2b000704l27r9g1p11). Raw shadcn-style variables live on :root / .dark;
+ * Theme: DesignFlow orange, built on the tweakcn base (cmie97f2b000704l27r9g1p11). Raw shadcn-style variables live on :root / .dark;
  * the app's own token names below point at them, so every existing class follows the theme.
  */
 :root {
@@ -12,32 +12,32 @@
   --card-foreground: #171717;
   --popover: #ffffff;
   --popover-foreground: #171717;
-  --primary: #2563eb;
+  --primary: #ea580c;
   --primary-foreground: #ffffff;
   --secondary: #eef2f7;
   --secondary-foreground: #222222;
   --muted: #f3f6fa;
   --muted-foreground: #525a66;
-  --accent: #dbeafe;
-  --accent-foreground: #1e3a8a;
+  --accent: #ffedd5;
+  --accent-foreground: #7c2d12;
   --destructive: #b42318;
   --destructive-foreground: #fafafa;
   --border: #e3e8ef;
   --input: #eef2f7;
-  --ring: #3b82f6;
-  --chart-1: #dbeafe;
-  --chart-2: #93c5fd;
-  --chart-3: #3b82f6;
-  --chart-4: #2563eb;
-  --chart-5: #1e3a8a;
+  --ring: #f97316;
+  --chart-1: #ffedd5;
+  --chart-2: #fdba74;
+  --chart-3: #f97316;
+  --chart-4: #ea580c;
+  --chart-5: #7c2d12;
   --sidebar: #f8fafc;
   --sidebar-foreground: #171717;
-  --sidebar-primary: #2563eb;
+  --sidebar-primary: #ea580c;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #dbeafe;
-  --sidebar-accent-foreground: #1e3a8a;
+  --sidebar-accent: #ffedd5;
+  --sidebar-accent-foreground: #7c2d12;
   --sidebar-border: #e3e8ef;
-  --sidebar-ring: #3b82f6;
+  --sidebar-ring: #f97316;
   --radius: 0.5rem;
   --shadow-2xs: 0.25px 1px 3px 0px hsl(220 60% 20% / 0.07);
   --shadow-xs: 0.25px 1px 3px 0px hsl(220 60% 20% / 0.07);
@@ -64,19 +64,19 @@
   --secondary-foreground: #ebebeb;
   --muted: #1d1d1d;
   --muted-foreground: #a4a4a4;
-  --accent: #172554;
-  --accent-foreground: #dbeafe;
+  --accent: #431407;
+  --accent-foreground: #ffedd5;
   --destructive: #ff5b5b;
   --border: #242424;
   --input: #333333;
-  --chart-1: #1e3a8a;
-  --chart-2: #2563eb;
-  --chart-4: #93c5fd;
-  --chart-5: #dbeafe;
+  --chart-1: #7c2d12;
+  --chart-2: #ea580c;
+  --chart-4: #fdba74;
+  --chart-5: #ffedd5;
   --sidebar: #000000;
   --sidebar-foreground: #ededed;
-  --sidebar-accent: #172554;
-  --sidebar-accent-foreground: #dbeafe;
+  --sidebar-accent: #431407;
+  --sidebar-accent-foreground: #ffedd5;
   --sidebar-border: #242424;
 }
 
@@ -181,7 +181,7 @@
   --color-series-2: #f97316;
   --color-series-3: #1baf7a;
 
-  --shadow-cta: 0 6px 16px -6px rgb(29 52 120 / 0.35);
+  --shadow-cta: 0 6px 16px -6px rgb(124 45 18 / 0.35);
 
   --animate-fade-in: fade-in 160ms ease-out;
   --animate-toast-in: toast-in 200ms ease-out;
@@ -195,6 +195,16 @@
   --animate-stream-in: slide-up 380ms ease-out both;
   --animate-shimmer: shimmer 1.4s linear infinite;
   --animate-tick-in: tick-in 600ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  /* Sparklines draw in from left to right when the page opens. */
+  --animate-spark-reveal: spark-reveal 1.2s cubic-bezier(0.65, 0, 0.35, 1) 150ms both;
+  /* Click burst on Summarize: rays shoot out from the pointer, with a small ring. */
+  --animate-click-ray: click-ray 520ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  --animate-click-ring: click-ring 520ms ease-out both;
+  /* The Summarize pet: blinks every few seconds, and scans while it works. */
+  --animate-pet-blink: pet-blink 4.5s ease-in-out infinite;
+  --animate-pet-scan: pet-scan 1.4s ease-in-out infinite;
+  /* Summarize status words: each slides in, starting part-visible so it never flashes blank. */
+  --animate-word-in: word-in 320ms ease-out both;
 
   --animate-ai-scan: ai-scan 1.1s cubic-bezier(0.65, 0, 0.35, 1) infinite;
 
@@ -285,6 +295,66 @@
       transform: scale(1.45);
     }
   }
+  @keyframes spark-reveal {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+  @keyframes pet-blink {
+    0%,
+    94%,
+    100% {
+      transform: scaleY(1);
+    }
+    97% {
+      transform: scaleY(0.15);
+    }
+  }
+  @keyframes word-in {
+    from {
+      opacity: 0.35;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pet-scan {
+    0%,
+    100% {
+      transform: translateX(-0.9px);
+    }
+    50% {
+      transform: translateX(0.9px);
+    }
+  }
+  @keyframes click-ray {
+    from {
+      opacity: 1;
+      transform: translate(5px, -50%) scaleX(0.3);
+    }
+    60% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: translate(17px, -50%) scaleX(1);
+    }
+  }
+  @keyframes click-ring {
+    from {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(0.4);
+    }
+    to {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(1.3);
+    }
+  }
   @keyframes slide-up {
     from {
       opacity: 0;
@@ -346,16 +416,16 @@
 
 /* Gradient-border pill (e.g. "Sync now", due pills): border painted by a padded wrapper. */
 @utility gradient-ring {
-  background-image: linear-gradient(90deg, #93c5fd, #3b82f6 50%, #2563eb);
+  background-image: linear-gradient(90deg, #fdba74, #f97316 50%, #ea580c);
 }
 @utility gradient-ring-due {
-  background-image: linear-gradient(90deg, #93c5fd, #3b82f6);
+  background-image: linear-gradient(90deg, #fdba74, #f97316);
 }
 @utility gradient-ring-user {
-  background-image: linear-gradient(90deg, #93c5fd, #3b82f6);
+  background-image: linear-gradient(90deg, #fdba74, #f97316);
 }
 @utility gradient-wash {
-  background-image: linear-gradient(135deg, #dbeafe 0%, #93c5fd 60%, #3b82f6 100%);
+  background-image: linear-gradient(135deg, #ffedd5 0%, #fdba74 60%, #f97316 100%);
 }
 @utility dark-sheen {
   background-image: linear-gradient(180deg, #2a2a2a 0%, #111111 55%, #050505 100%);

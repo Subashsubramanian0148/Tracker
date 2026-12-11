@@ -47,7 +47,37 @@ export function useWorkItems(projectId: string, filters: WorkItemFilters, enable
   });
 }
 
-export function useWorkItem(projectId: string, id: number) {
+/** Every story as it was at a past moment (the Overview's month filter). Off when `at` is null. */
+export function useWorkItemsAsOf(projectId: string, at: string | null, teamId?: string) {
+  return useQuery({
+    queryKey: ['workItemsAsOf', projectId, at, teamId ?? null],
+    queryFn: ({ signal }) =>
+      api.get<WorkItemSummary[]>(
+        `/projects/${seg(projectId)}/work-items/as-of`,
+        { at: at!, teamId },
+        signal,
+      ),
+    enabled: !!at,
+    // The past does not change: keep it for the session.
+    staleTime: Infinity,
+  });
+}
+
+/** The first day with change history, so the month filter knows how far back to go. */
+export function useHistoryStart(projectId: string) {
+  return useQuery({
+    queryKey: ['historyStart', projectId],
+    queryFn: ({ signal }) =>
+      api.get<{ from: string | null }>(
+        `/projects/${seg(projectId)}/work-items/history-start`,
+        undefined,
+        signal,
+      ),
+    staleTime: 60 * 60_000,
+  });
+}
+
+export function useWorkItem(projectId: string, id: number, opts?: { enabled?: boolean }) {
   return useQuery({
     queryKey: qk.workItem(projectId, id),
     queryFn: ({ signal }) =>
@@ -56,7 +86,7 @@ export function useWorkItem(projectId: string, id: number) {
         undefined,
         signal,
       ),
-    enabled: Number.isInteger(id) && id > 0,
+    enabled: Number.isInteger(id) && id > 0 && (opts?.enabled ?? true),
   });
 }
 

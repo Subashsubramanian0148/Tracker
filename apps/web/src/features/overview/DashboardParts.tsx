@@ -148,7 +148,7 @@ export function TableCard({
   title?: string;
   /** No grey frame: heading on the page, then the table. */
   plain?: boolean;
-  /** Its own soft grey panel, so the table reads apart from the white cards around it. */
+  /** A section of its own: a little more room under the heading, no background. */
   panel?: boolean;
   /** Replaces the title with a switch between views. */
   tabs?: ReactNode;
@@ -161,11 +161,7 @@ export function TableCard({
       id={id}
       className={clsx(
         'scroll-mt-4',
-        panel
-          ? 'rounded-2xl border border-line bg-muted/50 p-4 sm:p-5'
-          : tabs || plain
-            ? ''
-            : 'rounded-2xl border border-line bg-muted/60 p-2',
+        panel ? '' : tabs || plain ? '' : 'rounded-2xl border border-line bg-muted/60 p-2',
       )}
     >
       <div
@@ -506,26 +502,43 @@ export function PerformanceSummary({
   /** Small status counts shown in a row under the main numbers. */
   counts?: { label: string; value: number; onView?: () => void }[];
 }) {
+  // The corner glow sits behind the last number, so it takes that number's mood:
+  // soft red when it needs attention (e.g. Delayed with tasks in it), mint otherwise.
+  const last = metrics.at(-1);
+  const glow = last?.alert || last?.change?.tone === 'bad' ? '240 68 56' : '52 211 153';
   return (
     <section aria-label={title ?? 'Performance summary'}>
-      {title ? (
-        <div className="flex min-h-11 flex-wrap items-baseline gap-x-3 gap-y-1 pb-3">
-          <h3 className="text-base font-semibold text-ink">{title}</h3>
-          {subtitle ? <p className="text-sm text-ink-soft">{subtitle}</p> : null}
-        </div>
-      ) : null}
-      <div className="rounded-xl border border-line bg-card px-6 py-5">
-        <div className="grid gap-y-6 sm:grid-cols-3">
+      {/* A white card with a round glow at the bottom right, and a faint round sky glow at the top. */}
+      <div
+        className="overflow-hidden rounded-2xl border border-line bg-card px-8 py-7 shadow-xs"
+        style={{
+          backgroundImage: [
+            `radial-gradient(circle 16rem at 94% 100%, rgb(${glow} / 0.16), rgb(${glow} / 0.05) 55%, transparent 100%)`,
+            'radial-gradient(circle 12rem at 40% 0%, rgb(56 189 248 / 0.09), transparent 100%)',
+          ].join(', '),
+        }}
+      >
+        {title ? (
+          <div className="border-b border-ink/10 pb-5">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-ink">{title}</h2>
+            {subtitle ? <p className="mt-1 text-sm text-ink-soft">{subtitle}</p> : null}
+          </div>
+        ) : null}
+        <div className={clsx('grid gap-y-6 sm:grid-cols-3', title && 'pt-5')}>
           {metrics.map((m) => {
             const good = m.change?.tone !== 'bad';
             const Arrow = m.change?.up ? ArrowUpRight : ArrowDownRight;
+            const tone = m.change ? (good ? 'good' : 'bad') : (m.sparkTone ?? 'good');
             return (
               <button
                 key={m.label}
                 type="button"
                 onClick={m.onView}
                 disabled={!m.onView}
-                className="flex items-end justify-between gap-6 border-line text-left outline-none focus-visible:bg-muted/40 sm:px-6 sm:first:pl-0 sm:last:pr-0 sm:[&:not(:last-child)]:border-r"
+                className={clsx(
+                  'flex items-end justify-between gap-6 rounded-lg border-ink/10 text-left outline-none sm:px-6 sm:first:pl-0 sm:last:pr-0 sm:[&:not(:last-child)]:border-r',
+                  m.onView && 'focus-visible:ring-2 focus-visible:ring-ink/20',
+                )}
               >
                 <span className="min-w-0">
                   <span
@@ -565,10 +578,7 @@ export function PerformanceSummary({
                     <span className="truncate text-ink-soft">{m.note}</span>
                   </span>
                 </span>
-                <Sparkline
-                  values={m.series}
-                  tone={m.change ? (good ? 'good' : 'bad') : (m.sparkTone ?? 'good')}
-                />
+                <Sparkline values={m.series} tone={tone} />
               </button>
             );
           })}
@@ -676,7 +686,15 @@ export function Sparkline({
     (i / (values.length - 1)) * w,
     h - 4 - (v / max) * (h - 8),
   ]);
-  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+  // A smooth curve through the points: each segment bends halfway between them.
+  const line = pts
+    .map(([x, y], i) => {
+      if (!i) return `M${x.toFixed(1)} ${y.toFixed(1)}`;
+      const [px, py] = pts[i - 1]!;
+      const mx = ((px + x) / 2).toFixed(1);
+      return `C${mx} ${py.toFixed(1)} ${mx} ${y.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(' ');
   const colour =
     tone === 'bad'
       ? 'var(--color-danger)'
@@ -689,11 +707,15 @@ export function Sparkline({
       aria-hidden
       viewBox={`0 0 ${w} ${h}`}
       preserveAspectRatio="none"
-      className={className ?? 'hidden h-10 max-w-40 min-w-16 flex-1 xl:block'}
+      className={clsx(
+        className ?? 'hidden h-10 max-w-40 min-w-16 flex-1 xl:block',
+        'animate-spark-reveal',
+      )}
     >
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={colour} stopOpacity="0.18" />
+          <stop offset="0" stopColor={colour} stopOpacity="0.28" />
+          <stop offset="0.6" stopColor={colour} stopOpacity="0.06" />
           <stop offset="1" stopColor={colour} stopOpacity="0" />
         </linearGradient>
       </defs>
@@ -702,7 +724,8 @@ export function Sparkline({
         d={line}
         fill="none"
         stroke={colour}
-        strokeWidth="1.5"
+        strokeWidth="1.75"
+        strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
       />
     </svg>

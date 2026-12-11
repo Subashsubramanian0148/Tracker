@@ -13,6 +13,8 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import {
+  asOfQuery,
+  type AsOfQuery,
   dismissDelayBody,
   teamSummaryBody,
   type TeamAiSummary,
@@ -80,6 +82,22 @@ export class WorkItemsController {
   @Get('feature-owners')
   featureOwners(@Param('projectId') projectId: string) {
     return this.items.featureOwners(projectId);
+  }
+
+  /** The first day with change history: the earliest month the Overview can show. */
+  @Get('history-start')
+  historyStart(@Param('projectId') projectId: string) {
+    return this.items.historyStart(projectId);
+  }
+
+  /** Every story as it was at a past moment, rebuilt from the saved change history. */
+  @Get('as-of')
+  asOf(
+    @Param('projectId') projectId: string,
+    @Query(new ZodPipe(asOfQuery)) q: AsOfQuery,
+    @CurrentUser() user: SessionUser,
+  ): Promise<WorkItemSummary[]> {
+    return this.items.asOf(projectId, new Date(q.at), q.teamId, user);
   }
 
   @Get()

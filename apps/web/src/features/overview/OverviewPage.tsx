@@ -1,23 +1,29 @@
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
+import { useClickBurst } from '@/components/ui/ClickBurst';
+import { AiPet } from '@/components/ui/AiPet';
 import type { PersonRef, WorkItemSummary } from '@ado-metrics/shared';
 import {
   ArrowDownRight,
   ArrowUpRight,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   ExternalLink,
   FileText,
   GanttChart,
+  History,
   Lightbulb,
   Sheet as SheetIcon,
   Star,
   User,
 } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { Select } from '../../components/ui/Select';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/shadcn/tooltip';
 import {
   mergeFeatures,
   useCreateDelayReason,
@@ -25,7 +31,9 @@ import {
   useSummaryEnabled,
   useTeamSummary,
   useWhyStuck,
+  useHistoryStart,
   useWorkItems,
+  useWorkItemsAsOf,
 } from '../../api/workItems';
 import { useProject } from '../../app/projectContext';
 import {
@@ -45,6 +53,7 @@ import { formatDate, formatRelative, pluralize } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import { predictDelays } from './predict';
 import { StorySheet } from './StorySheet';
+import { StoryTaskRows, StoryTasksToggle } from './StoryTasks';
 import { stageOf } from '../board/stages';
 import { STALL_DAYS, causeOf, daysWaiting, isInProgress, useDetails, type Cause } from './stalls';
 import {
@@ -57,6 +66,9 @@ import {
   useTableSort,
   Sparkline,
 } from './DashboardParts';
+
+/** Shortest time Summarize shows its status words before the answer opens. */
+const SUMMARY_MIN_WAIT = 2500;
 
 const DAY = 86_400_000;
 
@@ -97,23 +109,52 @@ export function OverviewPage() {
     return () => cancelAnimationFrame(id);
   }, []);
   const { project, teamId } = useProject();
-  const now = useNow();
+  const liveNow = useNow();
   const toast = useToast();
+  // Month filter: ?month=YYYY-MM shows that month as it was on its last day. None = live.
+  const [params, setParams] = useSearchParams();
+  const month = pastMonth(params.get('month'), liveNow);
+  const setMonth = (m: string | null) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (m) next.set('month', m);
+        else next.delete('month');
+        return next;
+      },
+      { replace: true },
+    );
+  const monthEnd = month ? endOfMonth(month) : null;
+  const now = monthEnd ?? liveNow;
+  const isPast = monthEnd != null;
+  const asOfQ = useWorkItemsAsOf(
+    project.id,
+    monthEnd ? new Date(monthEnd).toISOString() : null,
+    teamId,
+  );
+  const historyStart = useHistoryStart(project.id).data?.from ?? null;
   const q = useWorkItems(project.id, { teamId, pageSize: 200 });
   const featuresQ = useWorkItems(project.id, { teamId, pageSize: 200, type: 'Feature' });
   const featureOwners = useFeatureOwners(project.id);
   const aiEnabled = useSummaryEnabled(project.id).data?.enabled ?? false;
-  const allItems = useMemo(
-    () =>
-      q.data
-        ? mergeFeatures(
-            q.data.items.filter((i) => !isOutsideUx(i.assignedTo?.displayName)),
-            featuresQ.data?.items ?? [],
-            featureOwners.data,
-          )
-        : undefined,
-    [q.data, featuresQ.data, featureOwners.data],
-  );
+  const allItems = useMemo(() => {
+    if (isPast) {
+      if (!asOfQ.data) return undefined;
+      const past = asOfQ.data.filter((i) => !isOutsideUx(i.assignedTo?.displayName));
+      return mergeFeatures(
+        past.filter((i) => i.type !== 'Feature'),
+        past.filter((i) => i.type === 'Feature'),
+        featureOwners.data,
+      );
+    }
+    return q.data
+      ? mergeFeatures(
+          q.data.items.filter((i) => !isOutsideUx(i.assignedTo?.displayName)),
+          featuresQ.data?.items ?? [],
+          featureOwners.data,
+        )
+      : undefined;
+  }, [isPast, asOfQ.data, q.data, featuresQ.data, featureOwners.data]);
   const items = allItems;
 
   const open = useMemo<Open[]>(
@@ -132,7 +173,12 @@ export function OverviewPage() {
   const [sheetKey, setSheetKey] = useState<string | null>(null);
   // People whose other open stories are shown under their row.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Main stories whose child items are listed under their row.
+  const [tasksOpen, setTasksOpen] = useState<Set<number>>(new Set());
   const [teamView, setTeamView] = useState<TeamView>('table');
+  // Timeline: its range, and whether finished tasks are drawn too.
+  const [timelineScale, setTimelineScale] = useState<TimelineScale>('weeks');
+  const [timelineShift, setTimelineShift] = useState(0);
   const [listKey, setListKey] = useState<ListKey | null>(null);
   // AI guesses for delayed stories with no recorded reason, by work item id.
   const [guesses, setGuesses] = useState<Record<number, string>>({});
@@ -142,12 +188,32 @@ export function OverviewPage() {
     ux: PersonRef | null;
   } | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  // Summarize shows its own wait on the button, at least SUMMARY_MIN_WAIT, then opens the sheet.
+  // progress: 0-100 while waiting (fills the button), null when idle.
+  const [progress, setProgress] = useState<number | null>(null);
+  const thinking = progress !== null;
+  const thinkTimer = useRef<number | undefined>(undefined);
+  const thinkTick = useRef<number | undefined>(undefined);
+  useEffect(
+    () => () => {
+      window.clearTimeout(thinkTimer.current);
+      window.clearInterval(thinkTick.current);
+    },
+    [],
+  );
+  const { fire: fireBurst, burst: clickBurst } = useClickBurst();
+  // The pet tilts its head curiously while the pointer (or keyboard focus) is on Summarize.
+  const [petCurious, setPetCurious] = useState(false);
+  const thinkStep = progress == null ? 0 : progress < 34 ? 0 : progress < 67 ? 1 : 2;
   const [memberSearch, setMemberSearch] = useState('');
-  const [teamStatus, setTeamStatus] = useState<'All' | TeamStatus>('All');
+  // Team filter: a status, or Done (people who finished work this month).
+  const [teamStatus, setTeamStatus] = useState<'All' | TeamStatus | 'Done'>('All');
+  const showDone = teamStatus === 'Done';
   const memberSort = useTableSort<'name' | 'open'>();
   const aiSummary = useTeamSummary(project.id);
 
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  if (asOfQ.isError) return <ErrorState error={asOfQ.error} onRetry={() => void asOfQ.refetch()} />;
   if (!items) {
     return (
       <div className="flex flex-col gap-4">
@@ -159,6 +225,18 @@ export function OverviewPage() {
   }
 
   const base = `/projects/${encodeURIComponent(project.id)}`;
+  // Words for the cards: "this month / last month" live, or the month names for a past month.
+  const monthName = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'long' });
+  const endDay = monthEnd
+    ? new Date(monthEnd).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    : '';
+  const thisLabel = monthEnd ? `in ${monthName(monthEnd)}` : 'this month';
+  const lastLabel = monthEnd
+    ? monthName(
+        new Date(new Date(monthEnd).getFullYear(), new Date(monthEnd).getMonth() - 1, 1).getTime(),
+      )
+    : 'last month';
+  const onDay = (label: string) => (isPast ? `${label} on ${endDay}` : label);
   const stalled: Stalled[] = open
     .filter((o) => o.days >= STALL_DAYS)
     .map((o) => ({ ...o, cause: causeOf(details.byId.get(o.item.id)) }));
@@ -351,7 +429,7 @@ export function OverviewPage() {
         })),
     },
     done: {
-      title: 'Done this month',
+      title: `Done ${thisLabel}`,
       col: 'Done on',
       note: 'Newest first.',
       rows: items
@@ -410,9 +488,38 @@ export function OverviewPage() {
     Math.max(0, openThen - stuckAt(lastMonthSameDay)),
   );
   const delayedPct = pctChange(delayedRows.length, stuckAt(lastMonthSameDay));
+  // In progress and Completed first; Delayed last.
   const summaryMetrics: SummaryMetric[] = [
     {
-      label: 'Delayed',
+      label: onDay('In progress'),
+      value: notDoneRows.length,
+      unit: notDoneRows.length === 1 ? 'task' : 'tasks',
+      change:
+        progressPct == null || progressPct === 0
+          ? undefined
+          : { text: `${Math.abs(progressPct)}%`, tone: 'good', up: progressPct > 0 },
+      note: progressPct == null || progressPct === 0 ? 'not delayed' : `than ${lastLabel}`,
+      series: weekEnds.map((t) => Math.max(0, openAt(t) - stuckAt(t))),
+      sparkTone: 'good',
+      onView: () => setListKey('pending'),
+    },
+    {
+      label: `Completed ${thisLabel}`,
+      value: finishedNow,
+      unit: finishedNow === 1 ? 'task' : 'tasks',
+      // Always framed positively: ahead of last month, or progress toward it.
+      change:
+        donePct == null
+          ? undefined
+          : donePct >= 0
+            ? { text: `${donePct}%`, tone: 'good', up: true }
+            : { text: `${100 + donePct}%`, tone: 'good', up: true },
+      note: donePct == null ? thisLabel : donePct >= 0 ? `than ${lastLabel}` : `of ${lastLabel}`,
+      series: weeklyDone.slice(-8).map((w) => w.count),
+      onView: () => setListKey('done'),
+    },
+    {
+      label: onDay('Delayed'),
       value: delayedRows.length,
       unit: delayedRows.length === 1 ? 'task' : 'tasks',
       // Last month had none: a percentage means nothing, so show the plain count instead.
@@ -431,11 +538,11 @@ export function OverviewPage() {
       note:
         delayedPct == null
           ? delayedRows.length
-            ? 'vs 0 last month'
-            : 'none now or last month'
+            ? `vs 0 ${isPast ? 'in ' : ''}${lastLabel}`
+            : `none then or ${isPast ? 'in ' : ''}${lastLabel}`
           : delayedPct === 0
-            ? 'Same as last month'
-            : 'than last month',
+            ? `Same as ${lastLabel}`
+            : `than ${lastLabel}`,
       series: weekEnds.map(stuckAt),
       sparkTone: delayedRows.length ? 'bad' : 'neutral',
       alert: delayedRows.length > 0,
@@ -444,34 +551,6 @@ export function OverviewPage() {
         document
           .getElementById('attention')
           ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-    },
-    {
-      label: 'In progress',
-      value: notDoneRows.length,
-      unit: notDoneRows.length === 1 ? 'task' : 'tasks',
-      change:
-        progressPct == null || progressPct === 0
-          ? undefined
-          : { text: `${Math.abs(progressPct)}%`, tone: 'good', up: progressPct > 0 },
-      note: progressPct == null || progressPct === 0 ? 'not delayed' : 'than last month',
-      series: weekEnds.map((t) => Math.max(0, openAt(t) - stuckAt(t))),
-      sparkTone: 'good',
-      onView: () => setListKey('pending'),
-    },
-    {
-      label: 'Completed this month',
-      value: finishedNow,
-      unit: finishedNow === 1 ? 'task' : 'tasks',
-      // Always framed positively: ahead of last month, or progress toward it.
-      change:
-        donePct == null
-          ? undefined
-          : donePct >= 0
-            ? { text: `${donePct}%`, tone: 'good', up: true }
-            : { text: `${100 + donePct}%`, tone: 'good', up: true },
-      note: donePct == null ? 'this month' : donePct >= 0 ? 'than last month' : 'of last month',
-      series: weeklyDone.slice(-8).map((w) => w.count),
-      onView: () => setListKey('done'),
     },
   ];
 
@@ -530,7 +609,8 @@ export function OverviewPage() {
     name: firstName(m.person),
     progress: m.done + m.open ? Math.round((m.done / (m.done + m.open)) * 100) : 0,
   }));
-  const maxOpen = Math.max(0, ...members.map((m) => m.open));
+  // Widest workload bar: open plus done this month.
+  const maxLoad = Math.max(0, ...members.map((m) => m.open + m.done));
   const statusOf = (m: { key: string; delayed: number; open: number }) =>
     m.delayed ? (
       <Badge tone="danger" className="!px-3 !py-1 !text-sm">
@@ -557,8 +637,15 @@ export function OverviewPage() {
   );
 
   // Plain facts for the AI team summary: only what this page already shows.
+  // What the Summarize button says while it works.
+  const thinkSteps = [
+    `Reading ${pluralize(open.length, 'open task')}…`,
+    'Finding who’s stuck…',
+    'Writing your summary…',
+  ];
   const summaryFacts = [
     `Project: ${project.name}.`,
+    ...(isPast ? [`These are the figures as they were on ${endDay}.`] : []),
     `Stuck (no update in ${STALL_DAYS}+ working days): ${stalled.length} tasks.`,
     ...[...stalled]
       .sort((a, b) => b.days - a.days)
@@ -585,7 +672,7 @@ export function OverviewPage() {
           cycleThen != null ? `; normally ${cycleThen.toFixed(1)} days` : ''
         }.`
       : 'Time to finish: no tasks finished in the last 30 days.',
-    `Done this month: ${finishedNow} (same day last month: ${finishedThen}).`,
+    `Done ${thisLabel}: ${finishedNow} (same day ${lastLabel}: ${finishedThen}).`,
   ].join('\n');
 
   // Early delay prediction: open tasks likely to cross the 4-day line soon.
@@ -637,6 +724,7 @@ export function OverviewPage() {
       }),
   ];
 
+  const slipIds = new Set(attention.filter((a) => a.kind === 'May slip').map((a) => a.item.id));
   const atRiskBy = new Map<string, number>();
   const atRiskWhy = new Map<string, string[]>();
   for (const r of risks) {
@@ -648,8 +736,10 @@ export function OverviewPage() {
   // Team filter: each person's status, the same rule as the Status column.
   const statusOfMember = (m: { key: string; delayed: number; open: number }): TeamStatus =>
     m.delayed ? 'Delayed' : atRiskBy.get(m.key) ? 'May slip' : m.open ? 'On track' : 'Free';
-  const statusCount = (st: 'All' | TeamStatus) =>
-    st === 'All' ? memberRows.length : memberRows.filter((m) => statusOfMember(m) === st).length;
+  const inFilter = (m: (typeof memberRows)[number], st: 'All' | TeamStatus | 'Done') =>
+    st === 'All' || (st === 'Done' ? m.done > 0 : statusOfMember(m) === st);
+  const statusCount = (st: 'All' | TeamStatus | 'Done') =>
+    memberRows.filter((m) => inFilter(m, st)).length;
   // A story already in Needs attention is not repeated here: show the person's next story.
   const attentionIds = new Set(attention.map((a) => a.item.id));
   for (const m of memberRows) {
@@ -663,8 +753,15 @@ export function OverviewPage() {
   const showEnd = memberRows.some(
     (m) => m.current?.dueDate && now - Date.parse(m.current.dueDate) < 30 * DAY,
   );
-  const teamRows =
-    teamStatus === 'All' ? memberRows : memberRows.filter((m) => statusOfMember(m) === teamStatus);
+  const teamRows = memberRows.filter((m) => inFilter(m, teamStatus));
+
+  // Tasks finished inside the timeline's range: what the Done chip adds to it.
+  const range = timelineRange(timelineScale, now, timelineShift);
+  const doneInRange = items.filter((i) => {
+    const c = i.completedDate ? Date.parse(i.completedDate) : NaN;
+    return i.stateCategory === 'Completed' && c >= range.from && c < range.to && c <= now;
+  });
+  const stuckDays = new Map(stalled.map((o) => [o.item.id, o.days]));
 
   return (
     <div className="flex flex-col gap-10 pb-20">
@@ -672,23 +769,126 @@ export function OverviewPage() {
       {tabSlot
         ? createPortal(
             <>
+              <MonthPicker value={month} onChange={setMonth} from={historyStart} now={liveNow} />
+              {/* The button itself shows the wait; the slide-out opens once the answer (or an error) is in. */}
               <button
                 type="button"
-                onClick={() => {
-                  setSummaryOpen(true);
-                  aiSummary.mutate(summaryFacts);
+                aria-busy={thinking}
+                onPointerEnter={() => setPetCurious(true)}
+                onPointerLeave={() => setPetCurious(false)}
+                onFocus={() => setPetCurious(true)}
+                onBlur={() => setPetCurious(false)}
+                onClick={(e) => {
+                  if (thinking) return;
+                  fireBurst(e);
+                  const started = Date.now();
+                  setProgress(0);
+                  // Fill steadily over the wait; hold at 99% if the answer is slower than that.
+                  thinkTick.current = window.setInterval(
+                    () =>
+                      setProgress(
+                        Math.min(99, Math.floor(((Date.now() - started) / SUMMARY_MIN_WAIT) * 100)),
+                      ),
+                    50,
+                  );
+                  aiSummary.mutate(summaryFacts, {
+                    // Even a quick answer waits until SUMMARY_MIN_WAIT has passed, so it feels considered.
+                    onSettled: () => {
+                      thinkTimer.current = window.setTimeout(
+                        () => {
+                          window.clearInterval(thinkTick.current);
+                          setProgress(100);
+                          // A beat at 100% so the full button is seen, then the answer.
+                          thinkTimer.current = window.setTimeout(() => {
+                            setProgress(null);
+                            setSummaryOpen(true);
+                          }, 250);
+                        },
+                        Math.max(0, SUMMARY_MIN_WAIT - (Date.now() - started)),
+                      );
+                    },
+                  });
                 }}
-                className="inline-flex items-center gap-2 rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+                className={clsx(
+                  // A glossy orange pill: deeper edges, a lighter glow in the middle, a soft halo.
+                  'relative inline-flex items-center gap-2 overflow-hidden rounded-full py-1 pr-4 pl-2 text-sm font-semibold text-white [text-shadow:0_1px_1px_rgb(124_45_18/0.5)] transition-[filter]',
+                  'bg-[radial-gradient(120%_160%_at_50%_50%,#fb8a3c_0%,#e8590c_40%,#b8400b_100%)]',
+                  'shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-3px_8px_rgb(255_255_255/0.18),inset_0_0_14px_rgb(124_45_18/0.3),0_0_0_3px_rgb(251_146_60/0.22),0_10px_22px_-8px_rgb(234_88_12/0.55)]',
+                  thinking ? 'cursor-progress' : 'hover:brightness-110',
+                )}
               >
-                <Lightbulb aria-hidden className="size-4" />
-                Summarize
+                {thinking ? (
+                  // A lighter band fills the pill from left to right, 0 to 100%.
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-0 left-0 bg-linear-to-r from-white/10 to-white/30 transition-[width] duration-100 ease-linear"
+                    style={{ width: `${progress}%` }}
+                  />
+                ) : null}
+                <AiPet
+                  busy={thinking}
+                  curious={petCurious}
+                  className="relative size-8 drop-shadow-[0_1px_1px_rgb(124_45_18/0.4)]"
+                />
+                {thinking ? (
+                  // Says what it is doing, one step per third of the wait. All three sit in
+                  // the same grid cell (the others hidden) so the button keeps one width.
+                  <span className="relative inline-grid">
+                    {thinkSteps.map((w, i) => (
+                      <span
+                        key={i}
+                        aria-hidden={i !== thinkStep}
+                        className={clsx(
+                          '[grid-area:1/1]',
+                          i === thinkStep ? 'keep-motion animate-word-in' : 'invisible',
+                        )}
+                      >
+                        {w}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="relative">Summarize</span>
+                )}
               </button>
+              <span role="status" className="sr-only">
+                {thinking ? thinkSteps[thinkStep] : ''}
+              </span>
+              {clickBurst}
             </>,
             tabSlot,
           )
         : null}
 
-      <PerformanceSummary metrics={summaryMetrics} />
+      {isPast ? (
+        <p
+          role="status"
+          className="-mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-linear-to-r from-blue-50 to-indigo-50/60 px-4 py-2.5 text-sm text-blue-900"
+        >
+          <span className="flex items-center gap-2">
+            <History aria-hidden className="size-4" />
+            Showing {monthName(monthEnd!)} {new Date(monthEnd!).getFullYear()} as it was on {endDay}
+            . Read only.
+          </span>
+          <button
+            type="button"
+            onClick={() => setMonth(null)}
+            className="font-medium underline underline-offset-2 hover:text-blue-700"
+          >
+            Back to this month
+          </button>
+        </p>
+      ) : null}
+
+      <PerformanceSummary
+        title={isPast ? `${monthName(monthEnd!)} at a glance` : 'This month at a glance'}
+        subtitle={
+          isPast
+            ? `How the team did in ${monthName(monthEnd!)}, compared with ${lastLabel}.`
+            : 'How the team is doing so far, compared with last month.'
+        }
+        metrics={summaryMetrics}
+      />
 
       <TableCard
         id="team"
@@ -719,7 +919,7 @@ export function OverviewPage() {
               ))}
             </span>
             <span role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
-              {(['All', ...TEAM_STATUSES] as const)
+              {(['All', ...TEAM_STATUSES, 'Done'] as const)
                 .filter((st) => st === 'All' || st === teamStatus || statusCount(st) > 0)
                 .map((st) => (
                   <button
@@ -729,9 +929,11 @@ export function OverviewPage() {
                     onClick={() => setTeamStatus(st)}
                     className={clsx(
                       'rounded-full border px-3 py-1 text-xs font-normal',
-                      teamStatus === st
-                        ? 'border-ink bg-ink font-medium text-white'
-                        : 'border-line text-ink-soft hover:border-line-strong hover:text-ink',
+                      teamStatus !== st
+                        ? 'border-line text-ink-soft hover:border-line-strong hover:text-ink'
+                        : st === 'Done'
+                          ? 'border-green-300 bg-linear-to-r from-emerald-50 to-green-100 font-medium text-green-800'
+                          : 'border-ink/25 bg-muted font-medium text-ink',
                     )}
                   >
                     {st} <span className="tabular-nums opacity-70">{statusCount(st)}</span>
@@ -753,18 +955,45 @@ export function OverviewPage() {
       >
         {teamRows.length === 0 ? (
           <p className="px-4 py-6 text-sm text-ink-soft">
-            {teamStatus !== 'All'
-              ? `Nobody is ${teamStatus.toLowerCase()} right now.`
-              : memberSearch
-                ? 'Nobody matches your search.'
-                : 'No one has tasks yet.'}
+            {teamStatus === 'Done'
+              ? `Nobody has finished work ${isPast ? `in ${monthName(monthEnd!)}` : 'this month'}.`
+              : teamStatus !== 'All'
+                ? `Nobody is ${teamStatus.toLowerCase()} right now.`
+                : memberSearch
+                  ? 'Nobody matches your search.'
+                  : 'No one has tasks yet.'}
           </p>
         ) : teamView === 'timeline' ? (
           <TeamTimeline
             members={teamRows}
             itemsBy={itemsBy}
             delayedIds={delayedIds}
+            done={doneInRange}
+            showDone={showDone}
+            scale={timelineScale}
+            onScale={(v) => {
+              setTimelineScale(v);
+              setTimelineShift(0);
+            }}
+            shift={timelineShift}
+            onShift={setTimelineShift}
+            stuckDays={stuckDays}
+            slipReasons={
+              new Map(
+                attention
+                  .filter((a) => a.kind === 'May slip')
+                  .map((a) => [a.item.id, a.why ?? 'likely to be delayed soon']),
+              )
+            }
+            onOpenStory={(i) =>
+              setStory({
+                id: i.id,
+                problem: attention.find((a) => a.item.id === i.id)?.problemText ?? null,
+                ux: i.assignedTo,
+              })
+            }
             now={now}
+            nowLabel={isPast ? endDay : 'Today'}
             onOpen={setSheetKey}
           />
         ) : (
@@ -813,7 +1042,7 @@ export function OverviewPage() {
                           setStory({ id: m.current.id, problem: null, ux: m.current.assignedTo });
                         }}
                       >
-                        {others.length ? (
+                        {others.length || (m.current && tasksOpen.has(m.current.id)) ? (
                           <span
                             aria-hidden
                             className="absolute bottom-0 left-7 h-3 w-px bg-ink/25"
@@ -846,6 +1075,20 @@ export function OverviewPage() {
                               ) : (
                                 ''
                               )}
+                              <StoryTasksToggle
+                                projectId={project.id}
+                                storyId={m.current.id}
+                                open={tasksOpen.has(m.current.id)}
+                                onToggle={() =>
+                                  setTasksOpen((prev) => {
+                                    const next = new Set(prev);
+                                    const id = m.current!.id;
+                                    if (next.has(id)) next.delete(id);
+                                    else next.add(id);
+                                    return next;
+                                  })
+                                }
+                              />
                               {m.open > 1 ? (
                                 <>
                                   {' · '}
@@ -917,26 +1160,38 @@ export function OverviewPage() {
                         </td>
                       ) : null}
                       <td className="!py-4">
-                        <span className="flex w-36 flex-col gap-2">
+                        <span className="flex w-40 flex-col gap-2">
                           <span className="text-sm text-ink tabular-nums">
                             <span className="font-medium">{m.open} open</span>
-                            {m.review ? (
-                              <span className="text-ink-soft"> · {m.review} in review</span>
+                            {m.done ? (
+                              <span className="text-green-700"> · {m.done} done</span>
                             ) : null}
                           </span>
-                          <span
-                            className="h-2 overflow-hidden rounded-full bg-ink/[0.08]"
-                            title={`${m.open} of ${maxOpen} (busiest person)`}
-                          >
-                            <span
-                              className="block h-full rounded-full bg-blue-500"
-                              style={{ width: `${maxOpen ? (m.open / maxOpen) * 100 : 0}%` }}
-                            />
-                          </span>
+                          <LoadSegments
+                            delayed={m.delayed}
+                            slip={
+                              (itemsBy.get(m.key) ?? []).filter(
+                                (i) => slipIds.has(i.id) && !delayedIds.has(i.id),
+                              ).length
+                            }
+                            open={m.open}
+                            review={m.review}
+                            done={m.done}
+                            max={maxLoad}
+                          />
                         </span>
                       </td>
                       <td className="!py-4">{statusOf(m)}</td>
                     </tr>
+                    {m.current && tasksOpen.has(m.current.id) ? (
+                      <StoryTaskRows
+                        projectId={project.id}
+                        storyId={m.current.id}
+                        blankCells={(showEnd ? 1 : 0) + 1}
+                        continues={others.length > 0}
+                        onOpen={(c) => setStory({ id: c.id, problem: null, ux: c.assignedTo })}
+                      />
+                    ) : null}
                     {others.map((i, n) => (
                       <tr
                         key={i.id}
@@ -990,7 +1245,7 @@ export function OverviewPage() {
         )}
       </TableCard>
 
-      <TableCard id="attention" panel title="Needs attention">
+      <TableCard id="attention" panel title={onDay('Needs attention')}>
         {attention.length === 0 ? (
           <p className="rounded-xl border border-line px-5 py-6 text-sm text-ink-soft">
             Nothing needs attention. Every story has moved in the last {STALL_DAYS} working days.
@@ -1068,6 +1323,8 @@ export function OverviewPage() {
                       <span className="line-clamp-2 text-ink" title={a.why}>
                         {a.why}
                       </span>
+                    ) : a.cause && isPast ? (
+                      <ReasonText cause={a.cause} />
                     ) : a.cause ? (
                       <ReasonCell
                         item={a.item}
@@ -1354,7 +1611,9 @@ export function OverviewPage() {
                       </td>
                       {showReason ? (
                         <td className="px-4 py-3">
-                          {causeById.get(r.item.id) ? (
+                          {causeById.get(r.item.id) && isPast ? (
+                            <ReasonText cause={causeById.get(r.item.id)!} />
+                          ) : causeById.get(r.item.id) ? (
                             <ReasonCell
                               item={r.item}
                               days={stalled.find((o) => o.item.id === r.item.id)?.days ?? 0}
@@ -1861,13 +2120,38 @@ function TeamTimeline({
   members,
   itemsBy,
   delayedIds,
+  done,
+  showDone,
+  scale,
+  onScale,
+  shift,
+  onShift,
+  stuckDays,
+  slipReasons,
+  onOpenStory,
   now,
+  nowLabel,
   onOpen,
 }: {
   members: TeamMember[];
   itemsBy: Map<string, WorkItemSummary[]>;
   delayedIds: Set<number>;
+  /** Finished tasks in the range, drawn when the Done chip is on. */
+  done: WorkItemSummary[];
+  showDone: boolean;
+  scale: TimelineScale;
+  onScale: (scale: TimelineScale) => void;
+  /** How many steps the window is moved back (negative) or forward from now. */
+  shift: number;
+  onShift: (shift: number) => void;
+  /** Working days without an update, for delayed stories. */
+  stuckDays: Map<number, number>;
+  /** Stories likely to be delayed soon, with the main reason. */
+  slipReasons: Map<number, string>;
+  onOpenStory: (item: WorkItemSummary) => void;
   now: number;
+  /** The marker on the "now" line: Today, or the last day of a past month. */
+  nowLabel: string;
   onOpen: (key: string) => void;
 }) {
   const DAY = 86_400_000;
@@ -1878,50 +2162,113 @@ function TeamTimeline({
     return Number.isFinite(due) && due > startOf(i) ? due : null;
   };
   const endOf = (i: WorkItemSummary) => dueOf(i) ?? now;
-  const [scale, setScale] = useState<'days' | 'weeks' | 'months'>('weeks');
+  // Width of the bar area in pixels, so short bars can share a line without their names touching.
+  const areaRef = useRef<HTMLSpanElement>(null);
+  const [areaW, setAreaW] = useState(900);
+  useEffect(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => e && setAreaW(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const all = members.flatMap((m) => itemsBy.get(m.key) ?? []);
-  if (!all.length) return <p className="px-4 py-6 text-sm text-ink-soft">No open tasks.</p>;
-  // The window and tick marks for the chosen range.
-  const today = new Date(now);
-  const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  const ticks: { t: number; label: string }[] = [];
-  let from: number;
-  let to: number;
-  if (scale === 'days') {
-    from = dayStart - 13 * DAY;
-    to = dayStart + 8 * DAY;
-    for (let t = from; t < to; t += DAY) {
-      const d = new Date(t);
-      ticks.push({
-        t,
-        label:
-          t === from || d.getDate() === 1
-            ? formatDate(d.toISOString()).replace(/ \d{4}$/, '')
-            : `${d.getDate()}`,
-      });
-    }
-  } else if (scale === 'weeks') {
-    from = dayStart - 8 * 7 * DAY;
-    to = dayStart + 3 * 7 * DAY;
-    for (let t = from; t < to; t += 7 * DAY)
-      ticks.push({ t, label: formatDate(new Date(t).toISOString()).replace(/ \d{4}$/, '') });
-  } else {
-    from = new Date(today.getFullYear(), today.getMonth() - 5, 1).getTime();
-    to = new Date(today.getFullYear(), today.getMonth() + 2, 1).getTime();
-    for (let k = -5; k <= 1; k++) {
-      const d = new Date(today.getFullYear(), today.getMonth() + k, 1);
-      ticks.push({ t: d.getTime(), label: d.toLocaleDateString(undefined, { month: 'short' }) });
-    }
-  }
+  if (!all.length && !done.length)
+    return <p className="px-4 py-6 text-sm text-ink-soft">No open tasks.</p>;
+  const { from, to, ticks } = timelineRange(scale, now, shift);
   const pct = (t: number) => Math.min(100, Math.max(0, ((t - from) / (to - from)) * 100));
-  const weeks = ticks.map((x) => x.t);
+  /**
+   * Bars packed onto as few lines as fit: a bar joins the first line where it, and its name when
+   * the name sits beside it, clear the bar before. Items keep their order, so open work stays on top.
+   */
+  const lanesOf = (list: WorkItemSummary[]) => {
+    const px = (p: number) => (p / 100) * areaW;
+    const lanes: { right: number; items: WorkItemSummary[] }[] = [];
+    for (const i of list) {
+      const isDone = i.stateCategory === 'Completed' && !!i.completedDate;
+      const start = startOf(i);
+      const end = isDone ? Date.parse(i.completedDate!) : endOf(i);
+      if (end < from || start > to) continue;
+      const left = pct(start);
+      const width = pct(end) - left;
+      let a = px(left);
+      let b = Math.max(px(left + width), a + 28);
+      if (width < 12) {
+        const label = Math.min(i.title.length * 6.4 + 40, 250);
+        if (left + width > 70) a -= label;
+        else b += label;
+      }
+      const lane = lanes.find((l) => l.right + 10 <= a);
+      if (lane) {
+        lane.items.push(i);
+        lane.right = b;
+      } else lanes.push({ right: b, items: [i] });
+    }
+    return lanes.map((l) => l.items);
+  };
+  // Done tasks that finished inside the window, by person.
+  const doneIn = done;
+  const doneBy = new Map<string, WorkItemSummary[]>();
+  for (const i of doneIn) {
+    const k = i.assignedTo?.id ?? 'none';
+    doneBy.set(k, [...(doneBy.get(k) ?? []), i]);
+  }
+  // With Done on, people who only finished work in the window get a row too.
+  const rows: TeamMember[] = showDone
+    ? [
+        ...members,
+        ...[...doneBy.keys()]
+          .filter((k) => !members.some((m) => m.key === k))
+          .map((k) => ({
+            key: k,
+            person: doneBy.get(k)![0]!.assignedTo,
+            open: 0,
+            delayed: 0,
+            review: 0,
+            done: 0,
+            current: null,
+            lastChanged: null,
+          }))
+          .sort((a, b) => (a.person?.displayName ?? '').localeCompare(b.person?.displayName ?? '')),
+      ]
+    : members;
   return (
     <div className="overflow-x-auto">
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
         <span className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-ink-soft">
-          <span>
-            {formatDate(new Date(from).toISOString())} –{' '}
-            {formatDate(new Date(to - DAY).toISOString())}
+          {/* Move the window back and forward; jump back to now when moved. */}
+          <span className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Earlier"
+              title="Earlier"
+              onClick={() => onShift(shift - 1)}
+              className="grid size-7 place-items-center rounded-md text-ink-soft hover:bg-muted hover:text-ink [&_svg]:size-4"
+            >
+              <ChevronLeft aria-hidden />
+            </button>
+            <span className="min-w-44 text-center text-ink tabular-nums">
+              {formatDate(new Date(from).toISOString())} –{' '}
+              {formatDate(new Date(to - DAY).toISOString())}
+            </span>
+            <button
+              type="button"
+              aria-label="Later"
+              title="Later"
+              onClick={() => onShift(shift + 1)}
+              className="grid size-7 place-items-center rounded-md text-ink-soft hover:bg-muted hover:text-ink [&_svg]:size-4"
+            >
+              <ChevronRight aria-hidden />
+            </button>
+            {shift ? (
+              <button
+                type="button"
+                onClick={() => onShift(0)}
+                className="ml-1 rounded-md border border-line px-2 py-0.5 text-xs text-ink hover:bg-muted"
+              >
+                Back to {nowLabel === 'Today' ? 'today' : nowLabel}
+              </button>
+            ) : null}
           </span>
           {/* Colour key for the bars, kept to one quiet line. */}
           <span className="flex items-center gap-3 text-xs">
@@ -1930,13 +2277,19 @@ function TeamTimeline({
               Delayed
             </span>
             <span className="flex items-center gap-1.5">
-              <span aria-hidden className="size-2 rounded-full bg-blue-500" />
-              Has a due date
+              <span aria-hidden className="size-2 rounded-full bg-amber-500" />
+              May slip
             </span>
             <span className="flex items-center gap-1.5">
-              <span aria-hidden className="size-2 rounded-full bg-ink/30" />
-              No due date
+              <span aria-hidden className="size-2 rounded-full bg-blue-500" />
+              On track
             </span>
+            {showDone ? (
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden className="size-2 rounded-full bg-success" />
+                Done
+              </span>
+            ) : null}
           </span>
         </span>
         <span
@@ -1949,7 +2302,7 @@ function TeamTimeline({
               key={v}
               type="button"
               aria-pressed={scale === v}
-              onClick={() => setScale(v)}
+              onClick={() => onScale(v)}
               className={clsx(
                 'h-7 rounded-md px-3 text-sm capitalize',
                 scale === v
@@ -1968,7 +2321,7 @@ function TeamTimeline({
           <span className="px-5 py-3 text-xs font-medium tracking-wide text-ink-soft uppercase">
             Person
           </span>
-          <span className="relative mr-6 h-10">
+          <span ref={areaRef} className="relative mr-6 h-10">
             {ticks.map(({ t, label }) => (
               <span
                 key={t}
@@ -1978,24 +2331,37 @@ function TeamTimeline({
                 {label}
               </span>
             ))}
-            <span
-              className="absolute bottom-0 z-10 -translate-x-1/2 translate-y-1/2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-medium text-white"
-              style={{ left: `${pct(now)}%` }}
-            >
-              Today
-            </span>
+            {now >= from && now <= to ? (
+              <span
+                className="absolute bottom-0 z-10 -translate-x-1/2 translate-y-1/2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-medium text-white"
+                style={{ left: `${pct(now)}%` }}
+              >
+                {nowLabel}
+              </span>
+            ) : null}
           </span>
         </div>
-        {members.map((m) => {
-          const items = [...(itemsBy.get(m.key) ?? [])].sort((a, b) => startOf(a) - startOf(b));
+        {rows.map((m) => {
+          const finished = showDone ? (doneBy.get(m.key) ?? []) : [];
+          // Open work on top (delayed first, then by start), finished work below (by start).
+          const open = [...(itemsBy.get(m.key) ?? [])].sort(
+            (a, b) =>
+              Number(delayedIds.has(b.id)) - Number(delayedIds.has(a.id)) ||
+              startOf(a) - startOf(b),
+          );
+          const closed = [...finished].sort((a, b) => startOf(a) - startOf(b));
+          const items = [...open, ...closed];
           return (
-            <button
+            <div
               key={m.key}
-              type="button"
-              onClick={() => onOpen(m.key)}
-              className="group grid w-full grid-cols-[15rem_1fr] border-b border-line/70 text-left transition-colors last:border-0 hover:bg-muted/30"
+              className="grid grid-cols-[15rem_1fr] border-b border-line/70 last:border-0"
             >
-              <span className="flex items-center gap-3 px-5 py-5">
+              <button
+                type="button"
+                onClick={() => onOpen(m.key)}
+                title={`See all of ${m.person?.displayName ?? 'Unassigned'}'s work`}
+                className="flex items-center gap-3 px-5 py-5 text-left hover:bg-muted/40"
+              >
                 <Avatar name={m.person?.displayName} seed={m.person?.id} size="md" />
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-sm font-medium text-ink">
@@ -2003,76 +2369,200 @@ function TeamTimeline({
                   </span>
                   <span className="text-xs text-ink-soft">
                     {m.open} open{m.delayed ? ` · ${m.delayed} delayed` : ''}
+                    {finished.length ? ` · ${finished.length} done` : ''}
                   </span>
                 </span>
-              </span>
+              </button>
               <span className="relative mr-6 flex flex-col justify-center gap-2 py-4">
-                {/* Faint guides only; the bars carry the meaning. */}
-                {weeks.map((t) => (
+                {now >= from && now <= to ? (
                   <span
-                    key={t}
                     aria-hidden
-                    className="absolute inset-y-0 border-l border-dashed border-ink/[0.07]"
-                    style={{ left: `${pct(t)}%` }}
+                    className="absolute inset-y-0 z-10 w-px bg-ink/50"
+                    style={{ left: `${pct(now)}%` }}
                   />
-                ))}
-                <span
-                  aria-hidden
-                  className="absolute inset-y-0 z-10 w-px bg-ink/50"
-                  style={{ left: `${pct(now)}%` }}
-                />
-                {items.map((i) => {
-                  const late = delayedIds.has(i.id);
-                  const due = dueOf(i);
-                  const left = pct(startOf(i));
-                  const width = pct(endOf(i)) - left;
-                  // Too short to hold its name: draw a small bar and put the name beside it.
-                  const narrow = width < 12;
-                  const tone = late
-                    ? {
-                        bar: 'bg-danger-soft ring-danger/25 text-danger',
-                        dot: 'bg-danger',
-                      }
-                    : due
-                      ? { bar: 'bg-blue-50 ring-blue-200 text-blue-900', dot: 'bg-blue-500' }
-                      : { bar: 'bg-card ring-line text-ink', dot: 'bg-ink/30' };
-                  return (
-                    <span key={i.id} className="relative h-7">
-                      <span
-                        title={`${i.title}\n${formatDate(new Date(startOf(i)).toISOString())} → ${due ? formatDate(i.dueDate!) : 'no due date'}`}
-                        className={clsx(
-                          'absolute inset-y-0 flex items-center gap-2 overflow-hidden rounded-full px-2.5 text-xs font-medium shadow-xs ring-1',
-                          tone.bar,
-                        )}
-                        style={{ left: `${left}%`, width: `max(${width}%, 1.75rem)` }}
-                      >
-                        <span
-                          aria-hidden
-                          className={clsx('size-1.5 shrink-0 rounded-full', tone.dot)}
-                        />
-                        {narrow ? null : <span className="truncate">{i.title}</span>}
-                      </span>
-                      {narrow ? (
-                        // Name beside the bar: to the right, or to the left near the edge.
-                        <span
-                          className={clsx(
-                            'absolute inset-y-0 flex max-w-60 items-center text-xs whitespace-nowrap text-ink-soft',
-                            left + width > 70 ? 'justify-end pr-2' : 'pl-2',
-                          )}
-                          style={
-                            left + width > 70
-                              ? { right: `${100 - left}%` }
-                              : { left: `calc(max(${left + width}%, ${left}% + 1.75rem))` }
+                ) : null}
+                {lanesOf(items).map((lane, n) => (
+                  <span key={n} className="relative h-7">
+                    {lane.map((i) => {
+                      const isDone = i.stateCategory === 'Completed' && !!i.completedDate;
+                      const late = !isDone && delayedIds.has(i.id);
+                      const due = isDone ? null : dueOf(i);
+                      const start = startOf(i);
+                      const end = isDone ? Date.parse(i.completedDate!) : endOf(i);
+                      // Outside the window entirely: nothing to draw on this row.
+                      if (end < from || start > to) return null;
+                      const left = pct(start);
+                      const width = pct(end) - left;
+                      const cutLeft = start < from;
+                      const cutRight = end > to;
+                      // Too short to hold its name: draw a small bar and put the name beside it.
+                      const narrow = width < 12;
+                      const stuck = late ? stuckDays.get(i.id) : undefined;
+                      // Same words as the table: Delayed, May slip, On track, Done.
+                      const slip = !isDone && !late ? slipReasons.get(i.id) : undefined;
+                      const tone = isDone
+                        ? {
+                            bar: 'bg-linear-to-r from-emerald-50 to-green-100/80 ring-green-200 text-green-900 hover:ring-green-400',
+                            dot: 'bg-success',
                           }
-                        >
-                          <span className="truncate">{i.title}</span>
-                        </span>
-                      ) : null}
-                    </span>
-                  );
-                })}
+                        : late
+                          ? {
+                              bar: 'bg-linear-to-r from-danger-soft to-red-100/80 ring-danger/25 text-danger hover:ring-danger/60',
+                              dot: 'bg-danger',
+                            }
+                          : slip
+                            ? {
+                                bar: 'bg-linear-to-r from-amber-50 to-yellow-100/80 ring-amber-300/70 text-amber-900 hover:ring-amber-400',
+                                dot: 'bg-amber-500',
+                              }
+                            : {
+                                bar: 'bg-linear-to-r from-blue-50 to-indigo-100/80 ring-blue-200 text-blue-900 hover:ring-blue-400',
+                                dot: 'bg-blue-500',
+                              };
+                      const when = `${formatDate(new Date(start).toISOString())} → ${
+                        isDone
+                          ? `done ${formatDate(i.completedDate!)}`
+                          : due
+                            ? `due ${formatDate(i.dueDate!)}`
+                            : 'no due date'
+                      }${stuck ? ` · no update for ${stuck} days` : ''}`;
+                      return (
+                        <Fragment key={i.id}>
+                          <Tooltip delayDuration={0}>
+                            <TooltipTrigger asChild>
+                              <button
+                                type="button"
+                                onClick={() => onOpenStory(i)}
+                                aria-label={`${i.title}, ${when}`}
+                                className={clsx(
+                                  'absolute inset-y-0 z-20 flex items-center gap-2 overflow-hidden px-2.5 text-xs font-medium shadow-xs ring-1 transition-shadow hover:shadow-sm focus-visible:ring-2 focus-visible:outline-none',
+                                  cutLeft ? 'rounded-l-md' : 'rounded-l-full',
+                                  cutRight ? 'rounded-r-md' : 'rounded-r-full',
+                                  tone.bar,
+                                )}
+                                style={{ left: `${left}%`, width: `max(${width}%, 1.75rem)` }}
+                              >
+                                {cutLeft ? (
+                                  // Started before this window.
+                                  <ChevronLeft
+                                    aria-hidden
+                                    className="-ml-1 size-3 shrink-0 opacity-60"
+                                  />
+                                ) : isDone ? (
+                                  <Check aria-hidden className="size-3 shrink-0" />
+                                ) : (
+                                  <span
+                                    aria-hidden
+                                    className={clsx('size-1.5 shrink-0 rounded-full', tone.dot)}
+                                  />
+                                )}
+                                {narrow ? null : <span className="truncate">{i.title}</span>}
+                                {!narrow && stuck ? (
+                                  <span className="ml-auto shrink-0 rounded-full bg-danger/10 px-1.5 tabular-nums">
+                                    {stuck}d
+                                  </span>
+                                ) : null}
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent
+                              side="top"
+                              sideOffset={6}
+                              className="flex max-w-80 flex-col items-start px-3 py-2.5 text-left text-pretty"
+                            >
+                              <span className="block text-sm leading-snug font-medium">
+                                {i.title}
+                              </span>
+                              <span
+                                className={clsx(
+                                  'mt-1.5 flex items-center gap-1.5 font-medium',
+                                  isDone
+                                    ? 'text-green-300'
+                                    : late
+                                      ? 'text-red-300'
+                                      : slip
+                                        ? 'text-amber-300'
+                                        : 'text-blue-200',
+                                )}
+                              >
+                                <span
+                                  aria-hidden
+                                  className={clsx('size-1.5 shrink-0 rounded-full', tone.dot)}
+                                />
+                                {isDone
+                                  ? 'Done'
+                                  : late
+                                    ? `Delayed · no update for ${stuck ?? 0} working days`
+                                    : slip
+                                      ? `May slip · ${slip}`
+                                      : 'On track'}
+                              </span>
+                              <span className="mt-1 block text-background/70">
+                                {i.assignedTo?.displayName ?? 'Unassigned'}
+                              </span>
+                              {/* Start and end, with how long it took or has been open. */}
+                              <span className="mt-2 grid w-full grid-cols-[3rem_1fr] gap-x-3 gap-y-0.5 border-t border-background/15 pt-2 tabular-nums">
+                                <span className="text-background/60">Start</span>
+                                <span>{formatDate(new Date(start).toISOString())}</span>
+                                <span className="text-background/60">End</span>
+                                <span>
+                                  {isDone ? (
+                                    <>
+                                      {formatDate(i.completedDate!)}{' '}
+                                      <span className="text-background/60">(done)</span>
+                                    </>
+                                  ) : due ? (
+                                    <>
+                                      {formatDate(i.dueDate!)}{' '}
+                                      <span className="text-background/60">(due)</span>
+                                    </>
+                                  ) : (
+                                    <span className="text-background/60">Not set</span>
+                                  )}
+                                </span>
+                                <span className="text-background/60">
+                                  {isDone ? 'Took' : 'Open'}
+                                </span>
+                                <span>
+                                  {pluralize(
+                                    Math.max(
+                                      1,
+                                      Math.round(
+                                        ((isDone ? Date.parse(i.completedDate!) : now) - start) /
+                                          DAY,
+                                      ),
+                                    ),
+                                    'day',
+                                  )}
+                                  {isDone ? '' : ' so far'}
+                                </span>
+                              </span>
+                              <span className="mt-1.5 block text-background/50">Click to open</span>
+                            </TooltipContent>
+                          </Tooltip>
+                          {narrow ? (
+                            // Name beside the bar: to the right, or to the left near the edge.
+                            <span
+                              className={clsx(
+                                'pointer-events-none absolute inset-y-0 flex max-w-60 items-center text-xs whitespace-nowrap text-ink-soft',
+                                left + width > 70 ? 'justify-end pr-2' : 'pl-2',
+                              )}
+                              style={
+                                left + width > 70
+                                  ? { right: `${100 - left}%` }
+                                  : { left: `calc(max(${left + width}%, ${left}% + 1.75rem))` }
+                              }
+                            >
+                              <span className="truncate">{i.title}</span>
+                              {stuck ? <span className="ml-1 text-danger">· {stuck}d</span> : null}
+                            </span>
+                          ) : null}
+                        </Fragment>
+                      );
+                    })}
+                  </span>
+                ))}
               </span>
-            </button>
+            </div>
           );
         })}
       </div>
@@ -2148,4 +2638,195 @@ function TrendChart({
       </div>
     </section>
   );
+}
+
+/**
+ * Workload as a row of blocks, one per story, coloured like the Status column: red Delayed,
+ * yellow May slip, blue On track, then green for what was done this month. Scaled down when
+ * the busiest person has more than fits.
+ */
+function LoadSegments({
+  delayed,
+  slip,
+  open,
+  review,
+  done,
+  max,
+}: {
+  delayed: number;
+  slip: number;
+  open: number;
+  review: number;
+  done: number;
+  max: number;
+}) {
+  const total = Math.min(Math.max(max, 6), 16);
+  const scale = max > total ? total / max : 1;
+  const n = (k: number) => Math.round(k * scale);
+  const tones = [
+    ...Array<string>(n(delayed)).fill(
+      'bg-linear-to-b from-red-100 to-red-200 ring-1 ring-inset ring-red-300/50',
+    ),
+    ...Array<string>(n(slip)).fill(
+      'bg-linear-to-b from-amber-50 to-yellow-200 ring-1 ring-inset ring-amber-300/60',
+    ),
+    ...Array<string>(Math.max(0, n(open) - n(delayed) - n(slip))).fill(
+      'bg-linear-to-b from-blue-100 to-indigo-200 ring-1 ring-inset ring-blue-300/50',
+    ),
+    ...Array<string>(n(done)).fill(
+      'bg-linear-to-b from-emerald-50 to-green-200 ring-1 ring-inset ring-green-300/60',
+    ),
+  ].slice(0, total);
+  const onTrack = Math.max(0, open - delayed - slip);
+  const parts = [
+    delayed && `${delayed} delayed`,
+    slip && `${slip} may slip`,
+    onTrack && `${onTrack} on track`,
+    review && `${review} in review`,
+    done && `${done} done this month`,
+  ].filter(Boolean);
+  return (
+    <span
+      className="flex h-3 gap-[3px]"
+      role="img"
+      aria-label={parts.join(', ') || 'No work'}
+      title={`${parts.join(' · ') || 'No work'}\nBusiest person has ${max}`}
+    >
+      {Array.from({ length: total }, (_, k) => (
+        <span key={k} className={clsx('flex-1 rounded-[3px]', tones[k] ?? 'bg-ink/[0.07]')} />
+      ))}
+    </span>
+  );
+}
+
+/** "YYYY-MM" of a month, from a timestamp (local time). */
+const monthKey = (t: number) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** The month in the URL when it is a valid month before the current one; otherwise none (live). */
+function pastMonth(raw: string | null, now: number): string | null {
+  if (!raw || !/^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) return null;
+  return raw < monthKey(now) ? raw : null;
+}
+
+/** The last moment of a "YYYY-MM" month, local time. */
+function endOfMonth(key: string): number {
+  const [y, m] = key.split('-').map(Number) as [number, number];
+  return new Date(y, m, 1).getTime() - 1;
+}
+
+/**
+ * Pick the month the Overview shows: this month (live) or a past one, back to the first month
+ * with change history (at most two years). Arrows step one month at a time.
+ */
+function MonthPicker({
+  value,
+  onChange,
+  from,
+  now,
+}: {
+  value: string | null;
+  onChange: (month: string | null) => void;
+  from: string | null;
+  now: number;
+}) {
+  const today = new Date(now);
+  const oldest = Math.max(
+    from ? Date.parse(from) : now,
+    new Date(today.getFullYear() - 2, today.getMonth(), 1).getTime(),
+  );
+  const months: string[] = [];
+  for (let k = 1; k <= 24; k++) {
+    const t = new Date(today.getFullYear(), today.getMonth() - k, 1).getTime();
+    if (endOfMonth(monthKey(t)) < oldest) break;
+    months.push(monthKey(t));
+  }
+  const label = (key: string) =>
+    new Date(endOfMonth(key)).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const options = [
+    { value: '', label: `${label(monthKey(now))} · now` },
+    ...months.map((m) => ({ value: m, label: label(m) })),
+  ];
+  const at = value ? months.indexOf(value) : -1;
+  const older = months[at + 1];
+  const newer = at <= 0 ? null : months[at - 1];
+  const arrow =
+    'grid size-9 place-items-center rounded-lg border border-line bg-card text-ink-soft hover:bg-muted hover:text-ink disabled:opacity-40 disabled:hover:bg-card [&_svg]:size-4';
+  return (
+    <span className="flex items-center gap-1.5">
+      <button
+        type="button"
+        aria-label="Previous month"
+        title="Previous month"
+        disabled={!older}
+        onClick={() => older && onChange(older)}
+        className={arrow}
+      >
+        <ChevronLeft aria-hidden />
+      </button>
+      <Select
+        label="Month"
+        hideLabel
+        options={options}
+        value={value ?? ''}
+        onChange={(v) => onChange(v || null)}
+        triggerClassName="h-9 w-48"
+      />
+      <button
+        type="button"
+        aria-label="Next month"
+        title="Next month"
+        disabled={!value}
+        onClick={() => onChange(newer ?? null)}
+        className={arrow}
+      >
+        <ChevronRight aria-hidden />
+      </button>
+    </span>
+  );
+}
+
+type TimelineScale = 'days' | 'weeks' | 'months';
+
+/** The timeline's window and tick marks for the chosen range, around `now`, moved `shift` steps. */
+function timelineRange(scale: TimelineScale, now: number, shift = 0) {
+  const DAY = 86_400_000;
+  // Each step moves the window by about a third of its width: 1 week, 4 weeks or 2 months.
+  const today =
+    scale === 'months'
+      ? new Date(new Date(now).getFullYear(), new Date(now).getMonth() + shift * 2, 15)
+      : new Date(now + shift * (scale === 'days' ? 7 : 28) * DAY);
+  const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const ticks: { t: number; label: string }[] = [];
+  let from: number;
+  let to: number;
+  if (scale === 'days') {
+    from = dayStart - 13 * DAY;
+    to = dayStart + 8 * DAY;
+    for (let t = from; t < to; t += DAY) {
+      const d = new Date(t);
+      ticks.push({
+        t,
+        label:
+          t === from || d.getDate() === 1
+            ? formatDate(d.toISOString()).replace(/ \d{4}$/, '')
+            : `${d.getDate()}`,
+      });
+    }
+  } else if (scale === 'weeks') {
+    from = dayStart - 8 * 7 * DAY;
+    to = dayStart + 3 * 7 * DAY;
+    for (let t = from; t < to; t += 7 * DAY)
+      ticks.push({ t, label: formatDate(new Date(t).toISOString()).replace(/ \d{4}$/, '') });
+  } else {
+    from = new Date(today.getFullYear(), today.getMonth() - 5, 1).getTime();
+    to = new Date(today.getFullYear(), today.getMonth() + 2, 1).getTime();
+    for (let k = -5; k <= 1; k++) {
+      const d = new Date(today.getFullYear(), today.getMonth() + k, 1);
+      ticks.push({ t: d.getTime(), label: d.toLocaleDateString(undefined, { month: 'short' }) });
+    }
+  }
+  return { from, to, ticks };
 }
