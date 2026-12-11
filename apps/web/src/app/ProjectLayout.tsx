@@ -1,11 +1,8 @@
 import { BOARD_ONLY, SLIM_SECTIONS } from '../lib/features';
-import type { PersonRef } from '@ado-metrics/shared';
 import { ChartColumn } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Outlet, useMatch, useParams } from 'react-router';
+import { Outlet, useParams } from 'react-router';
 import { useProjects, useTeams } from '../api/projects';
-import { useWorkItems } from '../api/workItems';
-import { AvatarStack } from '../components/ui/Avatar';
 import { canViewPeople, useMe } from '../lib/auth';
 import { readPref, writePref } from '../lib/prefs';
 import { NotFoundPage } from './ErrorPages';
@@ -79,36 +76,14 @@ function ProjectScope({ projectId }: { projectId: string }) {
           title={project.name}
           badge={
             BOARD_ONLY ? undefined : (
-              <DarkPill icon={<ChartColumn aria-hidden className="size-3.5" />}>Scrum</DarkPill>
+              <DarkPill icon={<ChartColumn aria-hidden className="size-4" />}>Scrum</DarkPill>
             )
           }
-          right={<TeamAvatars projectId={projectId} teamId={teamId} />}
           tabs={visibleTabs}
           tabsLabel={`${project.name} sections`}
         />
         <Outlet />
       </div>
     </ProjectContext>
-  );
-}
-
-/**
- * There is no team-members endpoint; derive people from assignees of recent work items
- * (same query/cache key as the board's "All items" view, so it costs no extra request there).
- */
-function TeamAvatars({ projectId, teamId }: { projectId: string; teamId: string | undefined }) {
-  const items = useWorkItems(projectId, { teamId, pageSize: 200 });
-  // The Overview has its own person filter, so the avatar stack would only repeat it.
-  const onOverview = Boolean(useMatch('/projects/:projectId/overview'));
-  const people = useMemo(() => {
-    const seen = new Map<string, PersonRef>();
-    for (const wi of items.data?.items ?? []) {
-      if (wi.assignedTo && !seen.has(wi.assignedTo.id)) seen.set(wi.assignedTo.id, wi.assignedTo);
-    }
-    return [...seen.values()];
-  }, [items.data]);
-  if (onOverview || people.length === 0) return null;
-  return (
-    <AvatarStack people={people} max={4} label={`${people.length} people with assigned work`} />
   );
 }

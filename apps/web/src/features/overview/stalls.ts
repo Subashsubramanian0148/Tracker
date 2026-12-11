@@ -82,8 +82,12 @@ export function causeOf(detail: WorkItemDetail | undefined): Cause {
 
 function likelyOf(detail: WorkItemDetail | undefined): string | null {
   if (!detail) return null;
+  const lastBlocked = detail.changes.filter((c) => c.field.toLowerCase() === 'blocked').at(-1);
+  if (lastBlocked?.newValue === 'Yes') return 'blocked in Azure DevOps';
   if (/review/i.test(detail.state) || /review/i.test(detail.boardColumn ?? ''))
     return 'waiting on review';
+  if (/test|qa/i.test(detail.state) || /test|qa/i.test(detail.boardColumn ?? ''))
+    return 'waiting on testing';
   const last = detail.comments.filter((c) => !c.ignored && c.author).at(-1);
   if (last && /\bBA\b|requirement|clarif/i.test(last.text)) return 'waiting on BA';
   if (last && /\bdev\b|developer|backend|api/i.test(last.text)) return 'waiting on dev';

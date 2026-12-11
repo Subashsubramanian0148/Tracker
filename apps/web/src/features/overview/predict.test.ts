@@ -33,7 +33,7 @@ describe('predictDelays', () => {
     const [r] = predictDelays([{ item: old, days: 3 }], [...finished, old], NOW);
     expect(r?.level).toBe('high');
     expect(r?.reasons[0]).toMatch(/No update for 3 days/);
-    expect(r?.reasons.join(' ')).toMatch(/similar tasks took about 4/);
+    expect(r?.reasons.join(' ')).toMatch(/usually 4/);
   });
 
   it('ignores fresh tasks and ones already delayed', () => {

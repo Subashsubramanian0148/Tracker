@@ -1,11 +1,32 @@
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import type { PersonRef, WorkItemSummary } from '@ado-metrics/shared';
-import { Lightbulb, X, Star, Clock, FileText, User, TrendingUp } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Clock,
+  ExternalLink,
+  FileText,
+  GanttChart,
+  Lightbulb,
+  Sheet as SheetIcon,
+  Star,
+  User,
+} from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Select } from '../../components/ui/Select';
-import { mergeFeatures, useFeatureOwners, useTeamSummary, useWorkItems } from '../../api/workItems';
+import {
+  mergeFeatures,
+  useCreateDelayReason,
+  useFeatureOwners,
+  useSummaryEnabled,
+  useTeamSummary,
+  useWhyStuck,
+  useWorkItems,
+} from '../../api/workItems';
 import { useProject } from '../../app/projectContext';
 import {
   Sheet,
@@ -14,13 +35,17 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/shadcn/sheet';
+import { useDelayCategories } from '../../api/delays';
 import { Avatar } from '../../components/ui/Avatar';
+import { Badge } from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { Skeleton } from '../../components/ui/Skeleton';
-import { pluralize } from '../../lib/format';
+import { formatDate, formatRelative, pluralize } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import { predictDelays } from './predict';
+import { StorySheet } from './StorySheet';
+import { stageOf } from '../board/stages';
 import { STALL_DAYS, causeOf, daysWaiting, isInProgress, useDetails, type Cause } from './stalls';
 import {
   PerformanceSummary,
@@ -28,9 +53,9 @@ import {
   TABLE_STYLE,
   TableCard,
   Th,
-  ViewAllButton,
   sortRows,
   useTableSort,
+  Sparkline,
 } from './DashboardParts';
 
 const DAY = 86_400_000;
@@ -67,8 +92,6 @@ const isOutsideUx = (name: string | null | undefined) =>
 /** Home: what is stalled and why, then every person A–Z with what they are on. */
 export function OverviewPage() {
   const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null);
-  // The alert strip only shows while the Stuck work table is off-screen, so it never repeats it.
-  const [stuckInView, setStuckInView] = useState(false);
   useEffect(() => {
     const id = requestAnimationFrame(() => setTabSlot(document.getElementById('page-tab-actions')));
     return () => cancelAnimationFrame(id);
@@ -79,22 +102,7 @@ export function OverviewPage() {
   const q = useWorkItems(project.id, { teamId, pageSize: 200 });
   const featuresQ = useWorkItems(project.id, { teamId, pageSize: 200, type: 'Feature' });
   const featureOwners = useFeatureOwners(project.id);
-  useEffect(() => {
-    let io: IntersectionObserver | undefined;
-    const id = requestAnimationFrame(() => {
-      const el = document.getElementById('stuck-work');
-      if (!el) return;
-      io = new IntersectionObserver(([e]) => setStuckInView(Boolean(e?.isIntersecting)), {
-        threshold: 0.2,
-      });
-      io.observe(el);
-    });
-    return () => {
-      cancelAnimationFrame(id);
-      io?.disconnect();
-    };
-  }, [q.data]);
-  const [personFilter, setPersonFilter] = useState('');
+  const aiEnabled = useSummaryEnabled(project.id).data?.enabled ?? false;
   const allItems = useMemo(
     () =>
       q.data
@@ -106,26 +114,7 @@ export function OverviewPage() {
         : undefined,
     [q.data, featuresQ.data, featureOwners.data],
   );
-  const items = useMemo(
-    () =>
-      personFilter
-        ? allItems?.filter((i) => (i.assignedTo?.id ?? 'none') === personFilter)
-        : allItems,
-    [allItems, personFilter],
-  );
-  const peopleOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const i of allItems ?? []) {
-      const id = i.assignedTo?.id ?? 'none';
-      if (!seen.has(id)) seen.set(id, firstName(i.assignedTo));
-    }
-    return [
-      { value: '', label: 'All people' },
-      ...[...seen]
-        .sort((a, b) => a[1].localeCompare(b[1]))
-        .map(([value, label]) => ({ value, label })),
-    ];
-  }, [allItems]);
+  const items = allItems;
 
   const open = useMemo<Open[]>(
     () =>
@@ -141,13 +130,21 @@ export function OverviewPage() {
   const listSort = useTableSort<'task' | 'person' | 'value' | 'status'>();
   const personSort = useTableSort<'task' | 'days' | 'status'>();
   const [sheetKey, setSheetKey] = useState<string | null>(null);
+  // People whose other open stories are shown under their row.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [teamView, setTeamView] = useState<TeamView>('table');
   const [listKey, setListKey] = useState<ListKey | null>(null);
+  // AI guesses for delayed stories with no recorded reason, by work item id.
+  const [guesses, setGuesses] = useState<Record<number, string>>({});
+  const [story, setStory] = useState<{
+    id: number;
+    problem: string | null;
+    ux: PersonRef | null;
+  } | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
-  const memberSort = useTableSort<'name' | 'progress'>();
-  const [alertHidden, setAlertHidden] = useState(
-    () => sessionStorage.getItem('overview.alertHidden') ?? '',
-  );
+  const [teamStatus, setTeamStatus] = useState<'All' | TeamStatus>('All');
+  const memberSort = useTableSort<'name' | 'open'>();
   const aiSummary = useTeamSummary(project.id);
 
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
@@ -166,9 +163,6 @@ export function OverviewPage() {
     .filter((o) => o.days >= STALL_DAYS)
     .map((o) => ({ ...o, cause: causeOf(details.byId.get(o.item.id)) }));
   const causeById = new Map(stalled.map((s) => [s.item.id, s.cause]));
-
-  const STUCK_TOP = 5;
-  const stuckShown = [...stalled].sort((a, b) => b.days - a.days).slice(0, STUCK_TOP);
 
   // Team: everyone A–Z, longest-waiting item first.
   const people = new Map<string, Person>();
@@ -249,10 +243,10 @@ export function OverviewPage() {
 
   // What each card's "View tasks" opens: the tasks behind that number.
   const thirtyDaysAgo = now - 30 * DAY;
-  const openStatus = (o: Open): WorkState => {
-    const cause = causeById.get(o.item.id);
-    return cause ? workStateOf(o.item, cause) : 'On track';
-  };
+  // Stuck for STALL_DAYS or more is Delayed, whatever the reason, so the Delayed card, the
+  // Team status and Needs attention always agree. The reason explains the delay; it doesn't
+  // make it on time.
+  const openStatus = (o: Open): WorkState => (causeById.has(o.item.id) ? 'Delayed' : 'On track');
   const byState = (state: WorkState) =>
     [...open]
       .filter((o) => openStatus(o) === state)
@@ -378,6 +372,7 @@ export function OverviewPage() {
     },
   };
   const list = listKey ? lists[listKey] : null;
+  const showReason = listKey === 'delayed' || listKey === 'stuck';
   const listRows = sortRows(list?.rows ?? [], listSort.sort, (r, k) =>
     k === 'task'
       ? r.item.title
@@ -410,36 +405,55 @@ export function OverviewPage() {
         (i.stateCategory === 'InProgress' || (done != null && done >= t));
       return openThenAt && changed != null && changed <= t && daysWaiting(i, t) >= STALL_DAYS;
     }).length;
+  const progressPct = pctChange(
+    notDoneRows.length,
+    Math.max(0, openThen - stuckAt(lastMonthSameDay)),
+  );
   const delayedPct = pctChange(delayedRows.length, stuckAt(lastMonthSameDay));
   const summaryMetrics: SummaryMetric[] = [
     {
       label: 'Delayed',
       value: delayedRows.length,
-      unit: 'tasks',
+      unit: delayedRows.length === 1 ? 'task' : 'tasks',
+      // Last month had none: a percentage means nothing, so show the plain count instead.
       change:
-        delayedPct == null || delayedPct === 0
-          ? undefined
-          : {
-              text: `${Math.abs(delayedPct)}%`,
-              tone: delayedPct > 0 ? 'bad' : 'good',
-              up: delayedPct > 0,
-            },
+        delayedPct == null
+          ? delayedRows.length
+            ? { text: `${delayedRows.length}`, tone: 'bad', up: true }
+            : undefined
+          : delayedPct === 0
+            ? undefined
+            : {
+                text: `${Math.abs(delayedPct)}%`,
+                tone: delayedPct > 0 ? 'bad' : 'good',
+                up: delayedPct > 0,
+              },
       note:
         delayedPct == null
-          ? 'no update in 4+ days'
+          ? delayedRows.length
+            ? 'vs 0 last month'
+            : 'none now or last month'
           : delayedPct === 0
             ? 'Same as last month'
             : 'than last month',
       series: weekEnds.map(stuckAt),
       sparkTone: delayedRows.length ? 'bad' : 'neutral',
       alert: delayedRows.length > 0,
-      onView: () => setListKey('delayed'),
+      // Delayed stories are already listed in Needs attention: go there rather than open a copy.
+      onView: () =>
+        document
+          .getElementById('attention')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
     },
     {
       label: 'In progress',
       value: notDoneRows.length,
-      unit: 'tasks',
-      note: 'not delayed',
+      unit: notDoneRows.length === 1 ? 'task' : 'tasks',
+      change:
+        progressPct == null || progressPct === 0
+          ? undefined
+          : { text: `${Math.abs(progressPct)}%`, tone: 'good', up: progressPct > 0 },
+      note: progressPct == null || progressPct === 0 ? 'not delayed' : 'than last month',
       series: weekEnds.map((t) => Math.max(0, openAt(t) - stuckAt(t))),
       sparkTone: 'good',
       onView: () => setListKey('pending'),
@@ -447,7 +461,7 @@ export function OverviewPage() {
     {
       label: 'Completed this month',
       value: finishedNow,
-      unit: 'tasks',
+      unit: finishedNow === 1 ? 'task' : 'tasks',
       // Always framed positively: ahead of last month, or progress toward it.
       change:
         donePct == null
@@ -464,15 +478,51 @@ export function OverviewPage() {
   // Team table: each person's open, delayed and done-this-month work, plus progress.
   const memberMap = new Map<
     string,
-    { key: string; person: PersonRef | null; open: number; delayed: number; done: number }
+    {
+      key: string;
+      person: PersonRef | null;
+      open: number;
+      delayed: number;
+      done: number;
+      review: number;
+      current: WorkItemSummary | null;
+      lastChanged: string | null;
+    }
   >();
   const memberOf = (person: PersonRef | null) => {
     const key = person?.id ?? 'none';
-    const m = memberMap.get(key) ?? { key, person, open: 0, delayed: 0, done: 0 };
+    const m = memberMap.get(key) ?? {
+      key,
+      person,
+      open: 0,
+      delayed: 0,
+      done: 0,
+      review: 0,
+      current: null,
+      lastChanged: null,
+    };
     memberMap.set(key, m);
     return m;
   };
-  for (const o of open) memberOf(o.item.assignedTo).open++;
+  for (const o of open) {
+    const m = memberOf(o.item.assignedTo);
+    m.open++;
+    if (stageOf(o.item) === 'review') m.review++;
+    if (!m.lastChanged || o.item.changedDate > m.lastChanged) m.lastChanged = o.item.changedDate;
+    // Current task: the most recently touched item that is being worked on.
+    const better =
+      !m.current ||
+      (isInProgress(o.item) && !isInProgress(m.current)) ||
+      (isInProgress(o.item) === isInProgress(m.current) &&
+        o.item.changedDate > m.current.changedDate);
+    if (better) m.current = o.item;
+  }
+  const itemsBy = new Map<string, WorkItemSummary[]>();
+  for (const o of open) {
+    const k = o.item.assignedTo?.id ?? 'none';
+    itemsBy.set(k, [...(itemsBy.get(k) ?? []), o.item]);
+  }
+  const delayedIds = new Set(delayedRows.map((r) => r.item.id));
   for (const r of delayedRows) memberOf(r.item.assignedTo).delayed++;
   for (const r of lists.done.rows) memberOf(r.item.assignedTo).done++;
   const members = [...memberMap.values()].map((m) => ({
@@ -480,9 +530,22 @@ export function OverviewPage() {
     name: firstName(m.person),
     progress: m.done + m.open ? Math.round((m.done / (m.done + m.open)) * 100) : 0,
   }));
-  const teamDone = members.reduce((n, m) => n + m.done, 0);
-  const teamProgress =
-    teamDone + open.length ? Math.round((teamDone / (teamDone + open.length)) * 100) : 0;
+  const maxOpen = Math.max(0, ...members.map((m) => m.open));
+  const statusOf = (m: { key: string; delayed: number; open: number }) =>
+    m.delayed ? (
+      <Badge tone="danger" className="!px-3 !py-1 !text-sm">
+        Delayed
+      </Badge>
+    ) : atRiskBy.get(m.key) ? (
+      <span title={atRiskWhy.get(m.key)?.join('\n')}>
+        <Badge tone="amber" className="!px-3 !py-1 !text-sm">
+          May slip
+        </Badge>
+      </span>
+    ) : (
+      // Only problems get colour; the rest stays quiet.
+      <span className="text-sm text-ink-soft">{m.open ? 'On track' : 'Free'}</span>
+    );
   const memberNeedle = memberSearch.trim().toLowerCase();
   const memberRows = sortRows(
     members
@@ -527,61 +590,95 @@ export function OverviewPage() {
 
   // Early delay prediction: open tasks likely to cross the 4-day line soon.
   const risks = predictDelays(open, allItems ?? [], now);
-  const RISK_TOP = 5;
+
+  // Needs attention: delayed stories first (longest first), then ones likely to slip.
+  const attention = [
+    ...[...stalled]
+      .sort((a, b) => b.days - a.days)
+      .map((o) => {
+        // Recorded reason first, then what the data shows; the AI only fills in after that.
+        const why = o.cause.reason
+          ? `${o.cause.reason}${o.cause.note ? ` — ${o.cause.note}` : ''}`
+          : o.cause.likely
+            ? o.cause.likely[0]!.toUpperCase() + o.cause.likely.slice(1)
+            : null;
+        return {
+          kind: 'Delayed' as const,
+          item: o.item,
+          days: o.days,
+          why,
+          cause: o.cause,
+          waitingOn:
+            o.cause.group === 'Upstream'
+              ? (o.cause.reason?.replace(/^(waiting on|dependency on) /i, '') ?? null)
+              : o.cause.likely?.startsWith('waiting on ')
+                ? o.cause.likely.slice('waiting on '.length)
+                : null,
+          problemText: `Delayed · no update for ${o.days} working days${o.cause.reason ? ` · ${o.cause.reason}` : ''}`,
+        };
+      }),
+    ...risks
+      .filter((r) => !stalled.some((s2) => s2.item.id === r.item.id))
+      .map((r) => {
+        // How long it has been open: May slip is about age, not quiet time.
+        const days = Math.max(
+          0,
+          Math.floor((now - Date.parse(r.item.activatedDate ?? r.item.createdDate)) / DAY),
+        );
+        return {
+          kind: 'May slip' as const,
+          item: r.item,
+          days,
+          why: r.reasons[0] ?? null,
+          cause: null,
+          waitingOn: null,
+          problemText: `May slip · ${r.reasons[0] ?? 'likely to be delayed soon'}`,
+        };
+      }),
+  ];
+
+  const atRiskBy = new Map<string, number>();
+  const atRiskWhy = new Map<string, string[]>();
+  for (const r of risks) {
+    const k = r.item.assignedTo?.id ?? 'none';
+    atRiskBy.set(k, (atRiskBy.get(k) ?? 0) + 1);
+    atRiskWhy.set(k, [...(atRiskWhy.get(k) ?? []), `${r.item.title}: ${r.reasons[0] ?? ''}`]);
+  }
+
+  // Team filter: each person's status, the same rule as the Status column.
+  const statusOfMember = (m: { key: string; delayed: number; open: number }): TeamStatus =>
+    m.delayed ? 'Delayed' : atRiskBy.get(m.key) ? 'May slip' : m.open ? 'On track' : 'Free';
+  const statusCount = (st: 'All' | TeamStatus) =>
+    st === 'All' ? memberRows.length : memberRows.filter((m) => statusOfMember(m) === st).length;
+  // A story already in Needs attention is not repeated here: show the person's next story.
+  const attentionIds = new Set(attention.map((a) => a.item.id));
+  for (const m of memberRows) {
+    if (!m.current || !attentionIds.has(m.current.id)) continue;
+    const next = (itemsBy.get(m.key) ?? [])
+      .filter((i) => !attentionIds.has(i.id))
+      .sort((a, b) => b.changedDate.localeCompare(a.changedDate))[0];
+    if (next) m.current = next;
+  }
+  // End date only helps when someone has a current sprint; otherwise it is a column of dashes.
+  const showEnd = memberRows.some(
+    (m) => m.current?.dueDate && now - Date.parse(m.current.dueDate) < 30 * DAY,
+  );
+  const teamRows =
+    teamStatus === 'All' ? memberRows : memberRows.filter((m) => statusOfMember(m) === teamStatus);
 
   return (
-    <div className="flex flex-col gap-6 pb-20">
-      {stalled.length && !stuckInView && alertHidden !== String(stalled.length) ? (
-        <div
-          role="status"
-          className="fixed inset-x-0 bottom-6 z-30 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-full border border-danger/15 bg-danger-soft/95 py-2 pr-2 pl-4 text-sm shadow-lg backdrop-blur"
-        >
-          <span aria-hidden className="size-2 shrink-0 rounded-full bg-danger" />
-          <p className="min-w-0 flex-1 truncate text-ink">
-            <span className="font-medium">Delayed work needs your attention</span>
-            <span className="text-ink-soft"> · No update in 4+ days</span>
-          </p>
-          <button
-            type="button"
-            onClick={() => setListKey('stuck')}
-            className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-ink underline decoration-ink/30 underline-offset-2 hover:decoration-ink"
-          >
-            View tasks
-          </button>
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
-              const v = String(stalled.length);
-              sessionStorage.setItem('overview.alertHidden', v);
-              setAlertHidden(v);
-            }}
-            className="grid size-7 shrink-0 place-items-center rounded-md text-ink-soft hover:bg-card/70 hover:text-ink"
-          >
-            <X aria-hidden className="size-4" />
-          </button>
-        </div>
-      ) : null}
-
+    <div className="flex flex-col gap-10 pb-20">
       <h2 className="sr-only">Overview</h2>
       {tabSlot
         ? createPortal(
             <>
-              <Select
-                label="Filter by person"
-                hideLabel
-                options={peopleOptions}
-                value={personFilter}
-                onChange={setPersonFilter}
-                triggerClassName="h-9 min-w-40 rounded-lg text-sm"
-              />
               <button
                 type="button"
                 onClick={() => {
                   setSummaryOpen(true);
                   aiSummary.mutate(summaryFacts);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+                className="inline-flex items-center gap-2 rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
               >
                 <Lightbulb aria-hidden className="size-4" />
                 Summarize
@@ -591,133 +688,56 @@ export function OverviewPage() {
           )
         : null}
 
-      <PerformanceSummary
-        title="Performance summary"
-        subtitle="How the team is doing this month."
-        metrics={summaryMetrics}
-      />
+      <PerformanceSummary metrics={summaryMetrics} />
 
       <TableCard
-        id="stuck-work"
-        title="Delayed tasks"
-        action={
-          stalled.length > STUCK_TOP ? <ViewAllButton onClick={() => setListKey('stuck')} /> : null
-        }
-      >
-        {stalled.length === 0 ? (
-          <p className="px-3 py-4 text-sm text-ink-soft">
-            Nothing is stalled. Every open item was updated in the last {STALL_DAYS} working days.
-          </p>
-        ) : (
-          <div>
-            <table className="w-full text-sm [&_td]:whitespace-nowrap [&_td:first-child]:w-full [&_td:first-child]:max-w-0">
-              <thead className="sticky top-0 bg-card">
-                <tr className="border-b border-line">
-                  <Th icon={<FileText />} className="w-full">
-                    Task
-                  </Th>
-                  <Th icon={<User />}>Person</Th>
-                  <Th icon={<Clock />}>Delayed for</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {stuckShown.map((s) => (
-                  <tr
-                    key={s.item.id}
-                    className="group border-b border-line last:border-0 hover:bg-sidebar"
-                  >
-                    <td className="px-4 py-3">
-                      <ItemTitle item={s.item} base={base} />
-                    </td>
-                    <td className="px-4 py-3">
-                      <PersonCell
-                        person={s.item.assignedTo}
-                        onClick={() => setSheetKey(s.item.assignedTo?.id ?? 'none')}
-                      />
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-flex items-center gap-1.5 text-ink-soft">
-                        <Clock aria-hidden className="size-3.5" />
-                        <DaysText days={s.days} />
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </TableCard>
-
-      <TableCard title="May slip soon">
-        {risks.length === 0 ? (
-          <p className="px-4 py-4 text-sm text-ink-soft">Nothing at risk right now.</p>
-        ) : (
-          <table className="w-full text-sm [&_td]:whitespace-nowrap [&_td:first-child]:w-full [&_td:first-child]:max-w-0">
-            <thead>
-              <tr className="border-b border-line">
-                <Th icon={<FileText />} className="w-full">
-                  Task
-                </Th>
-                <Th icon={<User />}>Person</Th>
-                <Th icon={<TrendingUp />}>Risk</Th>
-                <Th>Why</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {risks.slice(0, RISK_TOP).map((r) => (
-                <tr key={r.item.id} className="border-b border-line last:border-0 hover:bg-sidebar">
-                  <td className="px-4 py-3">
-                    <ItemTitle item={r.item} base={base} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <PersonCell
-                      person={r.item.assignedTo}
-                      onClick={() => setSheetKey(r.item.assignedTo?.id ?? 'none')}
-                    />
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={clsx(
-                        'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums',
-                        r.level === 'high'
-                          ? 'bg-danger-soft text-danger'
-                          : 'bg-warn-soft text-warn',
-                      )}
-                    >
-                      {r.level === 'high' ? 'High' : 'Medium'} · {r.score}%
-                    </span>
-                  </td>
-                  <td className="max-w-72 px-4 py-3">
-                    <span className="block truncate text-ink-soft" title={r.reasons.join(' · ')}>
-                      {r.reasons[0]}
-                    </span>
-                  </td>
-                </tr>
+        id="team"
+        panel
+        tabs={
+          <span className="flex flex-wrap items-center gap-3">
+            <span
+              role="group"
+              aria-label="Team view"
+              className="flex max-w-full overflow-x-auto rounded-lg border border-line bg-muted/60 p-1"
+            >
+              {TEAM_VIEWS.map(({ key: v, icon: Icon }) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={teamView === v}
+                  onClick={() => setTeamView(v)}
+                  className={clsx(
+                    'flex h-7 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap capitalize [&_svg]:size-4',
+                    teamView === v
+                      ? 'bg-card font-medium text-ink shadow-xs'
+                      : 'text-ink-soft hover:text-ink',
+                  )}
+                >
+                  <Icon aria-hidden />
+                  {v}
+                </button>
               ))}
-            </tbody>
-          </table>
-        )}
-      </TableCard>
-
-      <TableCard
-        title="Team"
-        meta={
-          <span className="flex items-center gap-3">
-            <span>{`${members.length} people · ${teamProgress}% done this month`}</span>
-            <span aria-hidden className="h-3 w-px bg-line-strong" />
-            {(
-              [
-                ['Done', 'bg-teal-500'],
-                ['In progress', 'bg-blue-500'],
-                ['Delayed', 'bg-red-500'],
-              ] as const
-            ).map(([label, dot]) => (
-              <span key={label} className="flex items-center gap-1.5 font-normal text-ink-soft">
-                <span className={`size-2 rounded-full ${dot}`} />
-                {label}
-              </span>
-            ))}
+            </span>
+            <span role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
+              {(['All', ...TEAM_STATUSES] as const)
+                .filter((st) => st === 'All' || st === teamStatus || statusCount(st) > 0)
+                .map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    aria-pressed={teamStatus === st}
+                    onClick={() => setTeamStatus(st)}
+                    className={clsx(
+                      'rounded-full border px-3 py-1 text-xs font-normal',
+                      teamStatus === st
+                        ? 'border-ink bg-ink font-medium text-white'
+                        : 'border-line text-ink-soft hover:border-line-strong hover:text-ink',
+                    )}
+                  >
+                    {st} <span className="tabular-nums opacity-70">{statusCount(st)}</span>
+                  </button>
+                ))}
+            </span>
           </span>
         }
         action={
@@ -731,53 +751,339 @@ export function OverviewPage() {
           />
         }
       >
-        {memberRows.length === 0 ? (
+        {teamRows.length === 0 ? (
           <p className="px-4 py-6 text-sm text-ink-soft">
-            {memberSearch ? 'Nobody matches your search.' : 'No one has tasks yet.'}
+            {teamStatus !== 'All'
+              ? `Nobody is ${teamStatus.toLowerCase()} right now.`
+              : memberSearch
+                ? 'Nobody matches your search.'
+                : 'No one has tasks yet.'}
           </p>
+        ) : teamView === 'timeline' ? (
+          <TeamTimeline
+            members={teamRows}
+            itemsBy={itemsBy}
+            delayedIds={delayedIds}
+            now={now}
+            onOpen={setSheetKey}
+          />
         ) : (
-          <table className="w-full text-sm [&_td]:whitespace-nowrap [&_td:first-child]:w-full [&_td:first-child]:max-w-0">
-            <thead>
+          <table className="w-full text-sm [&_td]:whitespace-nowrap">
+            <thead className="[&_th]:!bg-muted/70 [&_th]:!py-3">
               <tr>
+                <Th className="w-[38%]">Task</Th>
                 <Th
+                  className="w-[20%]"
                   sort={memberSort.dirOf('name')}
                   onSort={() => memberSort.toggle('name')}
-                  className="w-full"
                 >
-                  Member
+                  Person
                 </Th>
+                <Th className="w-[11%]">Start</Th>
+                {showEnd ? <Th className="w-[8%]">End</Th> : null}
                 <Th
-                  sort={memberSort.dirOf('progress')}
-                  onSort={() => memberSort.toggle('progress')}
+                  className="w-[15%]"
+                  sort={memberSort.dirOf('open')}
+                  onSort={() => memberSort.toggle('open')}
                 >
-                  Progress
+                  Workload
                 </Th>
+                <Th className="w-[8%]">Status</Th>
               </tr>
             </thead>
             <tbody>
-              {memberRows.map((m) => (
-                <tr
-                  key={m.key}
-                  onClick={() => setSheetKey(m.key)}
-                  className="cursor-pointer hover:bg-muted/40"
-                >
-                  <td>
-                    <button
-                      type="button"
+              {teamRows.map((m) => {
+                const isOpen = expanded.has(m.key);
+                const others = isOpen
+                  ? (itemsBy.get(m.key) ?? [])
+                      .filter((i) => i.id !== m.current?.id)
+                      .sort((a, b) => b.changedDate.localeCompare(a.changedDate))
+                  : [];
+                return (
+                  <Fragment key={m.key}>
+                    <tr
                       onClick={() => setSheetKey(m.key)}
-                      className="flex min-w-0 items-center gap-3 text-left text-ink hover:underline"
+                      className="cursor-pointer border-b border-line hover:bg-muted/40"
                     >
-                      <Avatar name={m.person?.displayName} seed={m.person?.id} size="md" />
-                      <span className="truncate">{m.person?.displayName ?? 'Unassigned'}</span>
-                    </button>
+                      <td
+                        className="relative w-[38%] max-w-0 min-w-56 !py-4"
+                        onClick={(e) => {
+                          if (!m.current) return;
+                          e.stopPropagation();
+                          setStory({ id: m.current.id, problem: null, ux: m.current.assignedTo });
+                        }}
+                      >
+                        {others.length ? (
+                          <span
+                            aria-hidden
+                            className="absolute bottom-0 left-7 h-3 w-px bg-ink/25"
+                          />
+                        ) : null}
+                        {m.current ? (
+                          <span className="flex min-w-0 flex-col">
+                            <span
+                              className="truncate text-base font-semibold text-ink"
+                              title={m.current.title}
+                            >
+                              {m.current.title}
+                            </span>
+                            <span className="mt-1 truncate text-sm text-ink-soft">
+                              {attentionIds.has(m.current.id) ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    document
+                                      .getElementById('attention')
+                                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                  }}
+                                  className="font-medium text-ink-soft underline decoration-dotted underline-offset-2 hover:text-ink"
+                                >
+                                  In Needs attention ↓
+                                </button>
+                              ) : m.lastChanged ? (
+                                `Updated ${formatRelative(m.lastChanged, now)}`
+                              ) : (
+                                ''
+                              )}
+                              {m.open > 1 ? (
+                                <>
+                                  {' · '}
+                                  <button
+                                    type="button"
+                                    aria-expanded={isOpen}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExpanded((prev) => {
+                                        const next = new Set(prev);
+                                        if (next.has(m.key)) next.delete(m.key);
+                                        else next.add(m.key);
+                                        return next;
+                                      });
+                                    }}
+                                    className="font-medium text-blue-700 hover:underline"
+                                  >
+                                    {isOpen ? 'Show less' : `+${m.open - 1} more`}
+                                    <ChevronDown
+                                      aria-hidden
+                                      className={clsx(
+                                        'ml-0.5 inline size-3.5 align-[-2px] transition-transform',
+                                        isOpen && 'rotate-180',
+                                      )}
+                                    />
+                                  </button>
+                                </>
+                              ) : null}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-ink-soft">Nothing open</span>
+                        )}
+                      </td>
+                      <td className="!py-4">
+                        <span className="flex items-center gap-3">
+                          <Avatar name={m.person?.displayName} seed={m.person?.id} size="md" />
+                          <span className="flex flex-col">
+                            <span className="text-base text-ink">
+                              {m.person?.displayName ?? 'Unassigned'}
+                            </span>
+                          </span>
+                        </span>
+                      </td>
+                      <td className="!py-4 text-sm text-ink/80 tabular-nums">
+                        {m.current
+                          ? formatDate(m.current.activatedDate ?? m.current.createdDate)
+                          : '—'}
+                      </td>
+                      {showEnd ? (
+                        <td
+                          className={clsx(
+                            '!py-4 tabular-nums',
+                            m.delayed &&
+                              m.current?.dueDate &&
+                              m.current.dueDate < new Date(now).toISOString()
+                              ? 'font-medium text-danger'
+                              : 'text-ink/80',
+                          )}
+                        >
+                          {m.current?.dueDate &&
+                          now - Date.parse(m.current.dueDate) < 30 * 86_400_000 ? (
+                            formatDate(m.current.dueDate)
+                          ) : (
+                            <span className="text-ink-soft" title="No current sprint">
+                              —
+                            </span>
+                          )}
+                        </td>
+                      ) : null}
+                      <td className="!py-4">
+                        <span className="flex w-36 flex-col gap-2">
+                          <span className="text-sm text-ink tabular-nums">
+                            <span className="font-medium">{m.open} open</span>
+                            {m.review ? (
+                              <span className="text-ink-soft"> · {m.review} in review</span>
+                            ) : null}
+                          </span>
+                          <span
+                            className="h-2 overflow-hidden rounded-full bg-ink/[0.08]"
+                            title={`${m.open} of ${maxOpen} (busiest person)`}
+                          >
+                            <span
+                              className="block h-full rounded-full bg-blue-500"
+                              style={{ width: `${maxOpen ? (m.open / maxOpen) * 100 : 0}%` }}
+                            />
+                          </span>
+                        </span>
+                      </td>
+                      <td className="!py-4">{statusOf(m)}</td>
+                    </tr>
+                    {others.map((i, n) => (
+                      <tr
+                        key={i.id}
+                        onClick={() => setStory({ id: i.id, problem: null, ux: i.assignedTo })}
+                        className="cursor-pointer border-b border-line bg-muted/30 hover:bg-muted/60"
+                      >
+                        <td className="relative max-w-0 !py-3 !pl-12">
+                          {/* Tree line: runs down from the parent, with a branch to each story. */}
+                          <span
+                            aria-hidden
+                            className={clsx(
+                              'absolute top-0 left-7 w-px bg-ink/25',
+                              n === others.length - 1 ? 'h-1/2' : 'h-full',
+                            )}
+                          />
+                          <span
+                            aria-hidden
+                            className="absolute top-1/2 left-7 h-px w-3 bg-ink/25"
+                          />
+                          <span className="flex min-w-0 flex-col">
+                            <span className="truncate text-sm font-medium text-ink" title={i.title}>
+                              {i.title}
+                            </span>
+                            <span className="mt-0.5 truncate text-sm text-ink-soft">
+                              Updated {formatRelative(i.changedDate, now)}
+                            </span>
+                          </span>
+                        </td>
+                        <td />
+                        <td className="!py-3 text-sm text-ink/80 tabular-nums">
+                          {formatDate(i.activatedDate ?? i.createdDate)}
+                        </td>
+                        {showEnd ? <td /> : null}
+                        <td />
+                        <td className="!py-3">
+                          {delayedIds.has(i.id) ? (
+                            <Badge tone="danger" className="!px-3 !py-1 !text-sm">
+                              Delayed
+                            </Badge>
+                          ) : (
+                            <span className="text-sm text-ink-soft">{i.state}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </TableCard>
+
+      <TableCard id="attention" panel title="Needs attention">
+        {attention.length === 0 ? (
+          <p className="rounded-xl border border-line px-5 py-6 text-sm text-ink-soft">
+            Nothing needs attention. Every story has moved in the last {STALL_DAYS} working days.
+          </p>
+        ) : (
+          <table className="w-full min-w-[56rem] text-sm">
+            <thead className="[&_th]:!bg-muted/70 [&_th]:!py-3">
+              <tr>
+                <Th className="w-[28%]">Story</Th>
+                <Th className="w-[12%]">Problem</Th>
+                <Th className="w-[20%]">Who</Th>
+                <Th className="w-[10%]">For</Th>
+                <Th className="w-[30%]">Why</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {attention.map((a) => (
+                <tr
+                  key={a.item.id}
+                  onClick={() =>
+                    setStory({
+                      id: a.item.id,
+                      ux: a.item.assignedTo,
+                      problem:
+                        !a.why && guesses[a.item.id]
+                          ? `${a.problemText} · Likely: ${guesses[a.item.id]} (AI guess)`
+                          : a.problemText,
+                    })
+                  }
+                  className="cursor-pointer border-b border-line hover:bg-muted/40"
+                >
+                  <td className="max-w-0 !py-4">
+                    <span className="block truncate font-semibold text-ink" title={a.item.title}>
+                      {a.item.title}
+                    </span>
                   </td>
-                  <td>
-                    <span className="flex items-center gap-2.5">
-                      <SegmentBar done={m.done} pending={m.open - m.delayed} delayed={m.delayed} />
-                      <span className="w-20 text-right text-ink-soft tabular-nums">
-                        {m.done}/{m.done + m.open} done
+                  <td className="!py-4">
+                    <Badge
+                      tone={a.kind === 'Delayed' ? 'danger' : 'amber'}
+                      className="!px-3 !py-1 !text-sm"
+                    >
+                      {a.kind}
+                    </Badge>
+                  </td>
+                  <td className="!py-4">
+                    <span className="flex items-center gap-3">
+                      <Avatar
+                        name={a.item.assignedTo?.displayName}
+                        seed={a.item.assignedTo?.id}
+                        size="md"
+                      />
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate text-ink">
+                          {a.item.assignedTo?.displayName ?? 'Unassigned'}
+                        </span>
+                        {a.waitingOn ? (
+                          <span className="truncate text-ink-soft">Waiting on {a.waitingOn}</span>
+                        ) : null}
                       </span>
                     </span>
+                  </td>
+                  <td
+                    className={clsx(
+                      '!py-4 whitespace-nowrap tabular-nums',
+                      a.kind === 'Delayed' ? 'font-medium text-danger' : 'text-ink',
+                    )}
+                  >
+                    {a.days} {a.days === 1 ? 'day' : 'days'}
+                  </td>
+                  <td
+                    className="max-w-0 !py-4"
+                    onClick={a.cause && !a.why ? (e) => e.stopPropagation() : undefined}
+                  >
+                    {a.why ? (
+                      <span className="line-clamp-2 text-ink" title={a.why}>
+                        {a.why}
+                      </span>
+                    ) : a.cause ? (
+                      <ReasonCell
+                        item={a.item}
+                        days={a.days}
+                        cause={a.cause}
+                        aiEnabled={aiEnabled}
+                        auto
+                        onGuess={(g) =>
+                          setGuesses((prev) =>
+                            prev[a.item.id] === g ? prev : { ...prev, [a.item.id]: g },
+                          )
+                        }
+                      />
+                    ) : (
+                      <span className="text-ink-soft">Not recorded</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -798,8 +1104,16 @@ export function OverviewPage() {
       />
       */}
 
+      <StorySheet
+        projectId={project.id}
+        workItemId={story?.id ?? null}
+        problem={story?.problem}
+        uxEngineer={story?.ux}
+        onClose={() => setStory(null)}
+      />
+
       <Sheet open={summaryOpen} onOpenChange={setSummaryOpen}>
-        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
+        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
           <SheetHeader className="border-b px-6 pt-6 pb-4">
             <SheetTitle className="flex items-center gap-2 font-display text-lg">
               <Lightbulb aria-hidden className="size-4" />
@@ -840,7 +1154,7 @@ export function OverviewPage() {
                     <h3 className="text-xs font-medium text-ink-soft">Today</h3>
                     <ol className="mt-2 flex flex-col gap-2">
                       {aiSummary.data.actions.map((act, i) => (
-                        <li key={act} className="flex gap-2.5 text-ink">
+                        <li key={act} className="flex gap-3 text-ink">
                           <span className="w-4 shrink-0 text-ink-soft tabular-nums">{i + 1}</span>
                           {act}
                         </li>
@@ -854,7 +1168,6 @@ export function OverviewPage() {
                     [
                       ['Why stuck', aiSummary.data.why],
                       ['Load', aiSummary.data.load],
-                      ['Trend', aiSummary.data.trend],
                     ] as const
                   )
                     .filter(([, v]) => v)
@@ -865,6 +1178,37 @@ export function OverviewPage() {
                       </div>
                     ))}
                 </dl>
+
+                <TrendChart
+                  rows={[
+                    {
+                      label: 'Open tasks',
+                      then: openThen,
+                      now: open.length,
+                      better: null,
+                      series: weekEnds.map(openAt),
+                    },
+                    {
+                      label: 'Completed',
+                      then: finishedThen,
+                      now: finishedNow,
+                      better: 'up',
+                      series: weeklyDone.slice(-8).map((w) => w.count),
+                    },
+                    {
+                      label: 'Median finish',
+                      unit: 'days',
+                      then: cycleThen,
+                      now: cycleNow,
+                      better: 'down',
+                      // Weeks with nothing finished have no median: leave them out, don't draw a 0.
+                      series: weekEnds.flatMap((t) => {
+                        const v = cycleIn(t - 30 * DAY, t);
+                        return v == null ? [] : [v];
+                      }),
+                    },
+                  ]}
+                />
 
                 {aiSummary.data.upward ? (
                   <section className="rounded-xl border border-line bg-muted/60 p-4">
@@ -883,7 +1227,7 @@ export function OverviewPage() {
                         Copy line
                       </button>
                     </div>
-                    <p className="mt-1.5 text-ink">“{aiSummary.data.upward}”</p>
+                    <p className="mt-2 text-ink">“{aiSummary.data.upward}”</p>
                   </section>
                 ) : null}
 
@@ -961,6 +1305,7 @@ export function OverviewPage() {
                     >
                       {list?.col}
                     </Th>
+                    {showReason ? <Th>Reason</Th> : null}
                     <Th
                       icon={<Star />}
                       sort={listSort.dirOf('status')}
@@ -973,10 +1318,10 @@ export function OverviewPage() {
                 <tbody>
                   {listRows.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-4 py-10 text-center">
+                      <td colSpan={showReason ? 5 : 4} className="px-4 py-10 text-center">
                         <FileText aria-hidden className="mx-auto size-5 text-ink-soft" />
                         <p className="mt-2 text-sm font-medium text-ink">No tasks found</p>
-                        <p className="mt-0.5 text-xs text-ink-soft">
+                        <p className="mt-1 text-xs text-ink-soft">
                           Nothing matches this list right now.
                         </p>
                       </td>
@@ -1007,6 +1352,20 @@ export function OverviewPage() {
                       >
                         {r.right}
                       </td>
+                      {showReason ? (
+                        <td className="px-4 py-3">
+                          {causeById.get(r.item.id) ? (
+                            <ReasonCell
+                              item={r.item}
+                              days={stalled.find((o) => o.item.id === r.item.id)?.days ?? 0}
+                              cause={causeById.get(r.item.id)!}
+                              aiEnabled={aiEnabled}
+                            />
+                          ) : (
+                            <span className="text-ink-soft">—</span>
+                          )}
+                        </td>
+                      ) : null}
                       <td className="px-4 py-3">
                         <StatusLabel state={r.status} />
                       </td>
@@ -1093,14 +1452,25 @@ export function OverviewPage() {
 
 function ItemTitle({ item, base }: { item: WorkItemSummary; base: string }) {
   return (
-    <Link
-      to={`${base}/work-items/${item.id}`}
-      className="flex min-w-0 items-center gap-1.5 text-sm text-ink hover:underline"
-    >
-      <span className="truncate" title={item.title}>
+    <span className="group/title flex min-w-0 items-center gap-2">
+      <Link
+        to={`${base}/work-items/${item.id}`}
+        className="min-w-0 truncate text-sm text-ink hover:underline"
+        title={item.title}
+      >
         {item.title}
-      </span>
-    </Link>
+      </Link>
+      <a
+        href={`/api${base}/work-items/${item.id}/open`}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`Open ${item.title} in Azure DevOps`}
+        title="Open in Azure DevOps"
+        className="shrink-0 rounded p-1 text-ink-soft opacity-0 transition-opacity group-hover/title:opacity-100 hover:text-ink focus-visible:opacity-100"
+      >
+        <ExternalLink aria-hidden className="size-4" />
+      </a>
+    </span>
   );
 }
 
@@ -1110,7 +1480,7 @@ function PersonCell({ person, onClick }: { person: PersonRef | null; onClick: ()
     <button
       type="button"
       onClick={onClick}
-      className="flex min-w-0 items-center gap-2.5 text-left text-ink hover:underline"
+      className="flex min-w-0 items-center gap-3 text-left text-ink hover:underline"
     >
       <Avatar name={person?.displayName} seed={person?.id} size="xs" />
       <span className="truncate" title={name}>
@@ -1147,7 +1517,7 @@ function StatusLabel({ state, title }: { state: WorkState; title?: string }) {
   return (
     <span
       className={clsx(
-        'inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium',
+        'inline-flex items-center rounded-md border px-2 py-1 text-xs font-medium',
         STATE_PILL[state],
       )}
       title={title}
@@ -1178,7 +1548,7 @@ function SummarySkeleton() {
         <Skeleton className="h-3 w-12" />
         <div className="mt-3 flex flex-col gap-3">
           {['w-11/12', 'w-4/5', 'w-2/3'].map((w, i) => (
-            <div key={w} className="flex items-center gap-2.5">
+            <div key={w} className="flex items-center gap-3">
               <span className="w-4 shrink-0 text-ink-soft/50 tabular-nums">{i + 1}</span>
               <Skeleton className={`h-4 ${w}`} />
             </div>
@@ -1187,7 +1557,7 @@ function SummarySkeleton() {
       </div>
       <div className="flex flex-col divide-y divide-line rounded-xl border border-line">
         {['w-3/4', 'w-2/3', 'w-5/6'].map((w) => (
-          <div key={w} className="grid grid-cols-[5.5rem_1fr] items-center gap-3 px-4 py-3.5">
+          <div key={w} className="grid grid-cols-[5.5rem_1fr] items-center gap-3 px-4 py-4">
             <Skeleton className="h-3 w-14" />
             <Skeleton className={`h-4 ${w}`} />
           </div>
@@ -1204,44 +1574,578 @@ function SummarySkeleton() {
   );
 }
 
-const SEGMENTS = 30;
+/** Why a task is stuck: the team's recorded reason, else the app's guess in grey. */
+function ReasonText({ cause }: { cause: Cause }) {
+  if (cause.reason)
+    return (
+      <span className="text-ink" title={cause.note ?? undefined}>
+        {cause.reason}
+      </span>
+    );
+  if (cause.likely)
+    return (
+      <span className="text-ink-soft" title="A guess from the task's state and comments">
+        Likely {cause.likely}
+      </span>
+    );
+  return <span className="text-ink-soft">No comments or changes since the last update</span>;
+}
 
-/** Tick-style bar: completed (teal), in progress (blue), delayed (red), split by share of tasks. */
-function SegmentBar({
-  done,
-  pending,
-  delayed,
-  segments = SEGMENTS,
-  className = 'h-5',
+/**
+ * Reason for a delayed task. With nothing recorded, "Ask AI" opens a slide-out where the AI
+ * suggests one from the task's comments and history; it is saved only when someone confirms it.
+ */
+function ReasonCell({
+  item,
+  days,
+  cause,
+  aiEnabled,
+  auto = false,
+  onGuess,
 }: {
-  done: number;
-  pending: number;
-  delayed: number;
-  segments?: number;
-  className?: string;
+  item: WorkItemSummary;
+  days: number;
+  cause: Cause;
+  aiEnabled: boolean;
+  /** Ask the AI straight away and show its guess in the row. */
+  auto?: boolean;
+  /** Called with the AI's guessed category once it arrives. */
+  onGuess?: (category: string) => void;
 }) {
-  const total = done + pending + delayed;
-  const nDone = total ? Math.round((done / total) * segments) : 0;
-  const nDelayed = total ? Math.round((delayed / total) * segments) : 0;
-  const nPending = total ? Math.max(0, segments - nDone - nDelayed) : 0;
-  const colorAt = (i: number) =>
-    i < nDone
-      ? 'bg-teal-500'
-      : i < nDone + nPending
-        ? 'bg-blue-500'
-        : i < nDone + nPending + nDelayed
-          ? 'bg-red-500'
-          : 'bg-muted';
+  const { project } = useProject();
+  const toast = useToast();
+  const ask = useWhyStuck(project.id, item.id);
+  const save = useCreateDelayReason(project.id, item.id);
+  const categories = useDelayCategories();
+  const [open, setOpen] = useState(false);
+  // The reason to save: the AI's pick until the person chooses another.
+  const [picked, setPicked] = useState<string | null>(null);
+  const s = ask.data;
+  const categoryId = picked ?? s?.categoryId ?? '';
+  const usable = !!categoryId && (s?.comment.length ?? 0) >= 10;
+  const evidence = s?.evidence.replace(/\s*\[(UX|OTHER)\]\s*/g, ' ').trim();
+  const needsAi = !cause.reason && aiEnabled;
+  const { mutate: askNow, isIdle } = ask;
+  useEffect(() => {
+    if (auto && needsAi && isIdle) askNow();
+  }, [auto, needsAi, isIdle, askNow]);
+  const guess = ask.data?.category;
+  useEffect(() => {
+    if (guess) onGuess?.(guess);
+  }, [guess, onGuess]);
+
+  if (!needsAi) return <ReasonText cause={cause} />;
+
+  const start = () => {
+    setOpen(true);
+    if (!ask.data && !ask.isPending) {
+      setPicked(null);
+      ask.mutate();
+    }
+  };
+
   return (
-    <span
-      className={`flex items-stretch gap-[2px] ${className}`}
-      title={`${done} completed · ${pending} in progress · ${delayed} delayed`}
-      aria-label={`${done} completed, ${pending} in progress, ${delayed} delayed`}
-      role="img"
-    >
-      {Array.from({ length: segments }, (_, i) => (
-        <span key={i} className={`w-[3px] rounded-[1px] ${colorAt(i)}`} />
-      ))}
-    </span>
+    <>
+      <span className="flex items-center gap-2">
+        {auto ? (
+          ask.isPending ? (
+            <span className="text-ink-soft">Finding the reason…</span>
+          ) : s?.category ? (
+            <span className="flex min-w-0 flex-col">
+              <span className="line-clamp-2 whitespace-normal text-ink" title={s.comment}>
+                {s.category}
+              </span>
+              <span className="text-xs whitespace-nowrap text-ink-soft">
+                AI guess · not confirmed
+              </span>
+            </span>
+          ) : (
+            <ReasonText cause={cause} />
+          )
+        ) : (
+          <ReasonText cause={cause} />
+        )}
+        {auto && s?.category && usable ? (
+          // One click turns the guess into the recorded reason; Change opens the full review.
+          <span className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              disabled={save.isPending}
+              onClick={() =>
+                save.mutate(
+                  { categoryId, comment: s.comment },
+                  {
+                    onSuccess: () => toast.success('Reason confirmed'),
+                    onError: (e) => toast.error(`Could not save: ${e.message}`),
+                  },
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-md bg-ink px-2 py-1 text-xs font-medium text-white hover:bg-ink/85 disabled:opacity-50"
+              title="Record this as the reason in DesignFlow"
+            >
+              <Check aria-hidden className="size-3.5" />
+              {save.isPending ? 'Saving…' : 'Confirm'}
+            </button>
+            <button
+              type="button"
+              onClick={start}
+              className="rounded-md px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50"
+              title="See the evidence and pick a different reason"
+            >
+              Change
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={start}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-200 px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50"
+            title="Let AI read the comments and history and suggest why it is stuck"
+          >
+            <Lightbulb aria-hidden className="size-4" />
+            {auto && s ? 'Review' : 'Ask AI'}
+          </button>
+        )}
+      </span>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
+          <SheetHeader className="border-b px-6 pt-6 pb-5">
+            <SheetTitle className="flex items-center gap-2 font-display text-lg">
+              <Lightbulb aria-hidden className="size-4" />
+              Why is it stuck?
+            </SheetTitle>
+            <SheetDescription className="flex flex-col gap-1">
+              <span className="truncate font-medium text-ink" title={item.title}>
+                {item.title}
+              </span>
+              <span>
+                {item.assignedTo?.displayName ?? 'Unassigned'} · no update for {days}{' '}
+                {days === 1 ? 'day' : 'days'}
+              </span>
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex-1 overflow-y-auto px-6 py-6 text-sm whitespace-normal">
+            {ask.isPending ? (
+              <div className="flex flex-col gap-3" role="status">
+                <span className="text-ink-soft">Reading the comments and history…</span>
+                <Skeleton className="h-5 w-2/3" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-5/6" />
+              </div>
+            ) : ask.isError ? (
+              <div className="rounded-xl border border-line p-4">
+                <p className="font-medium text-ink">AI could not answer</p>
+                <p className="mt-1 text-ink-soft">{ask.error.message}</p>
+                <button
+                  type="button"
+                  onClick={() => ask.mutate()}
+                  className="mt-3 text-sm font-medium text-blue-600 hover:underline"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : s ? (
+              <div className="-mx-6 -my-6 divide-y divide-line">
+                <section className="px-6 py-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-xs font-medium tracking-wide text-ink-soft uppercase">
+                      Likely reason
+                    </h3>
+                    <Badge
+                      tone={
+                        s.confidence === 'high'
+                          ? 'success'
+                          : s.confidence === 'medium'
+                            ? 'amber'
+                            : 'neutral'
+                      }
+                    >
+                      {s.confidence[0]!.toUpperCase() + s.confidence.slice(1)} confidence
+                    </Badge>
+                  </div>
+                  <p className="mt-3 text-lg font-medium text-ink">
+                    {s.category ?? 'No clear reason'}
+                  </p>
+                  <p className="mt-2 leading-relaxed text-ink-soft">
+                    {s.comment || 'Not enough in the comments to tell.'}
+                  </p>
+                </section>
+                {evidence ? (
+                  <section className="px-6 py-6">
+                    <h3 className="text-xs font-medium tracking-wide text-ink-soft uppercase">
+                      Based on
+                    </h3>
+                    <p className="mt-3 border-l-2 border-line-strong pl-3 leading-relaxed text-ink">
+                      {evidence}
+                    </p>
+                  </section>
+                ) : null}
+                <section className="px-6 py-6">
+                  <h3 className="text-xs font-medium tracking-wide text-ink-soft uppercase">
+                    Save as
+                  </h3>
+                  <Select
+                    label="Delay reason"
+                    hideLabel
+                    options={(categories.data ?? [])
+                      .filter((c) => c.active)
+                      .map((c) => ({ value: c.id, label: c.name }))}
+                    value={categoryId}
+                    onChange={setPicked}
+                    className="mt-3"
+                    triggerClassName="h-10 w-full rounded-lg text-sm"
+                  />
+                  <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+                    Change it if the AI got it wrong. Nothing is saved until you confirm.
+                  </p>
+                </section>
+              </div>
+            ) : null}
+          </div>
+          {s && !ask.isPending ? (
+            <div className="flex justify-end gap-3 border-t border-line px-6 py-5">
+              <button
+                type="button"
+                onClick={() => {
+                  ask.reset();
+                  setPicked(null);
+                  setOpen(false);
+                }}
+                className="h-9 rounded-md border border-line px-3 text-sm text-ink hover:bg-sidebar"
+              >
+                Dismiss
+              </button>
+              {usable ? (
+                <button
+                  type="button"
+                  disabled={save.isPending}
+                  onClick={() =>
+                    save.mutate(
+                      { categoryId, comment: s.comment },
+                      {
+                        onSuccess: () => {
+                          toast.success('Reason saved');
+                          setOpen(false);
+                        },
+                        onError: (e) => toast.error(`Could not save: ${e.message}`),
+                      },
+                    )
+                  }
+                  className="inline-flex h-9 items-center gap-2 rounded-md bg-ink px-3 text-sm font-medium text-white hover:bg-ink/85 disabled:opacity-50"
+                >
+                  <Check aria-hidden className="size-4" />
+                  {save.isPending ? 'Saving…' : 'Confirm reason'}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
+type TeamMember = {
+  key: string;
+  person: PersonRef | null;
+  open: number;
+  delayed: number;
+  review: number;
+  done: number;
+  current: WorkItemSummary | null;
+  lastChanged: string | null;
+};
+
+/** Each person's open tasks on a time axis (start to due date, or to today). */
+function TeamTimeline({
+  members,
+  itemsBy,
+  delayedIds,
+  now,
+  onOpen,
+}: {
+  members: TeamMember[];
+  itemsBy: Map<string, WorkItemSummary[]>;
+  delayedIds: Set<number>;
+  now: number;
+  onOpen: (key: string) => void;
+}) {
+  const DAY = 86_400_000;
+  const startOf = (i: WorkItemSummary) => Date.parse(i.activatedDate ?? i.createdDate);
+  // A sprint end before the task started is an old sprint: treat it as no due date.
+  const dueOf = (i: WorkItemSummary) => {
+    const due = i.dueDate ? Date.parse(i.dueDate) : NaN;
+    return Number.isFinite(due) && due > startOf(i) ? due : null;
+  };
+  const endOf = (i: WorkItemSummary) => dueOf(i) ?? now;
+  const [scale, setScale] = useState<'days' | 'weeks' | 'months'>('weeks');
+  const all = members.flatMap((m) => itemsBy.get(m.key) ?? []);
+  if (!all.length) return <p className="px-4 py-6 text-sm text-ink-soft">No open tasks.</p>;
+  // The window and tick marks for the chosen range.
+  const today = new Date(now);
+  const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const ticks: { t: number; label: string }[] = [];
+  let from: number;
+  let to: number;
+  if (scale === 'days') {
+    from = dayStart - 13 * DAY;
+    to = dayStart + 8 * DAY;
+    for (let t = from; t < to; t += DAY) {
+      const d = new Date(t);
+      ticks.push({
+        t,
+        label:
+          t === from || d.getDate() === 1
+            ? formatDate(d.toISOString()).replace(/ \d{4}$/, '')
+            : `${d.getDate()}`,
+      });
+    }
+  } else if (scale === 'weeks') {
+    from = dayStart - 8 * 7 * DAY;
+    to = dayStart + 3 * 7 * DAY;
+    for (let t = from; t < to; t += 7 * DAY)
+      ticks.push({ t, label: formatDate(new Date(t).toISOString()).replace(/ \d{4}$/, '') });
+  } else {
+    from = new Date(today.getFullYear(), today.getMonth() - 5, 1).getTime();
+    to = new Date(today.getFullYear(), today.getMonth() + 2, 1).getTime();
+    for (let k = -5; k <= 1; k++) {
+      const d = new Date(today.getFullYear(), today.getMonth() + k, 1);
+      ticks.push({ t: d.getTime(), label: d.toLocaleDateString(undefined, { month: 'short' }) });
+    }
+  }
+  const pct = (t: number) => Math.min(100, Math.max(0, ((t - from) / (to - from)) * 100));
+  const weeks = ticks.map((x) => x.t);
+  return (
+    <div className="overflow-x-auto">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+        <span className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-ink-soft">
+          <span>
+            {formatDate(new Date(from).toISOString())} –{' '}
+            {formatDate(new Date(to - DAY).toISOString())}
+          </span>
+          {/* Colour key for the bars, kept to one quiet line. */}
+          <span className="flex items-center gap-3 text-xs">
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden className="size-2 rounded-full bg-danger" />
+              Delayed
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden className="size-2 rounded-full bg-blue-500" />
+              Has a due date
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden className="size-2 rounded-full bg-ink/30" />
+              No due date
+            </span>
+          </span>
+        </span>
+        <span
+          role="group"
+          aria-label="Time range"
+          className="flex rounded-lg border border-line bg-muted/60 p-1"
+        >
+          {(['days', 'weeks', 'months'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={scale === v}
+              onClick={() => setScale(v)}
+              className={clsx(
+                'h-7 rounded-md px-3 text-sm capitalize',
+                scale === v
+                  ? 'bg-card font-medium text-ink shadow-xs'
+                  : 'text-ink-soft hover:text-ink',
+              )}
+            >
+              {v}
+            </button>
+          ))}
+        </span>
+      </div>
+      <div className="min-w-[760px]">
+        {/* Axis: quiet date labels, with a Today marker on the line it draws below. */}
+        <div className="grid grid-cols-[15rem_1fr] border-b border-line">
+          <span className="px-5 py-3 text-xs font-medium tracking-wide text-ink-soft uppercase">
+            Person
+          </span>
+          <span className="relative mr-6 h-10">
+            {ticks.map(({ t, label }) => (
+              <span
+                key={t}
+                className="absolute top-3 -translate-x-1/2 text-xs whitespace-nowrap text-ink-soft"
+                style={{ left: `${pct(t)}%` }}
+              >
+                {label}
+              </span>
+            ))}
+            <span
+              className="absolute bottom-0 z-10 -translate-x-1/2 translate-y-1/2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-medium text-white"
+              style={{ left: `${pct(now)}%` }}
+            >
+              Today
+            </span>
+          </span>
+        </div>
+        {members.map((m) => {
+          const items = [...(itemsBy.get(m.key) ?? [])].sort((a, b) => startOf(a) - startOf(b));
+          return (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => onOpen(m.key)}
+              className="group grid w-full grid-cols-[15rem_1fr] border-b border-line/70 text-left transition-colors last:border-0 hover:bg-muted/30"
+            >
+              <span className="flex items-center gap-3 px-5 py-5">
+                <Avatar name={m.person?.displayName} seed={m.person?.id} size="md" />
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-sm font-medium text-ink">
+                    {m.person?.displayName ?? 'Unassigned'}
+                  </span>
+                  <span className="text-xs text-ink-soft">
+                    {m.open} open{m.delayed ? ` · ${m.delayed} delayed` : ''}
+                  </span>
+                </span>
+              </span>
+              <span className="relative mr-6 flex flex-col justify-center gap-2 py-4">
+                {/* Faint guides only; the bars carry the meaning. */}
+                {weeks.map((t) => (
+                  <span
+                    key={t}
+                    aria-hidden
+                    className="absolute inset-y-0 border-l border-dashed border-ink/[0.07]"
+                    style={{ left: `${pct(t)}%` }}
+                  />
+                ))}
+                <span
+                  aria-hidden
+                  className="absolute inset-y-0 z-10 w-px bg-ink/50"
+                  style={{ left: `${pct(now)}%` }}
+                />
+                {items.map((i) => {
+                  const late = delayedIds.has(i.id);
+                  const due = dueOf(i);
+                  const left = pct(startOf(i));
+                  const width = pct(endOf(i)) - left;
+                  // Too short to hold its name: draw a small bar and put the name beside it.
+                  const narrow = width < 12;
+                  const tone = late
+                    ? {
+                        bar: 'bg-danger-soft ring-danger/25 text-danger',
+                        dot: 'bg-danger',
+                      }
+                    : due
+                      ? { bar: 'bg-blue-50 ring-blue-200 text-blue-900', dot: 'bg-blue-500' }
+                      : { bar: 'bg-card ring-line text-ink', dot: 'bg-ink/30' };
+                  return (
+                    <span key={i.id} className="relative h-7">
+                      <span
+                        title={`${i.title}\n${formatDate(new Date(startOf(i)).toISOString())} → ${due ? formatDate(i.dueDate!) : 'no due date'}`}
+                        className={clsx(
+                          'absolute inset-y-0 flex items-center gap-2 overflow-hidden rounded-full px-2.5 text-xs font-medium shadow-xs ring-1',
+                          tone.bar,
+                        )}
+                        style={{ left: `${left}%`, width: `max(${width}%, 1.75rem)` }}
+                      >
+                        <span
+                          aria-hidden
+                          className={clsx('size-1.5 shrink-0 rounded-full', tone.dot)}
+                        />
+                        {narrow ? null : <span className="truncate">{i.title}</span>}
+                      </span>
+                      {narrow ? (
+                        // Name beside the bar: to the right, or to the left near the edge.
+                        <span
+                          className={clsx(
+                            'absolute inset-y-0 flex max-w-60 items-center text-xs whitespace-nowrap text-ink-soft',
+                            left + width > 70 ? 'justify-end pr-2' : 'pl-2',
+                          )}
+                          style={
+                            left + width > 70
+                              ? { right: `${100 - left}%` }
+                              : { left: `calc(max(${left + width}%, ${left}% + 1.75rem))` }
+                          }
+                        >
+                          <span className="truncate">{i.title}</span>
+                        </span>
+                      ) : null}
+                    </span>
+                  );
+                })}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+type TeamView = 'table' | 'timeline';
+
+const TEAM_STATUSES = ['Delayed', 'May slip', 'On track', 'Free'] as const;
+type TeamStatus = (typeof TEAM_STATUSES)[number];
+
+const TEAM_VIEWS: { key: TeamView; icon: typeof SheetIcon }[] = [
+  { key: 'table', icon: SheetIcon },
+  { key: 'timeline', icon: GanttChart },
+];
+
+/** The team trend as small cards, like the summary cards at the top of the page. */
+function TrendChart({
+  rows,
+}: {
+  rows: {
+    label: string;
+    unit?: string;
+    then: number | null;
+    now: number | null;
+    better: 'up' | 'down' | null;
+    series: number[];
+  }[];
+}) {
+  const fmt = (v: number | null) => (v == null ? '—' : Number.isInteger(v) ? `${v}` : v.toFixed(1));
+  return (
+    <section aria-label="Trend" className="flex flex-col gap-2">
+      <h3 className="text-xs font-medium text-ink-soft">Trend vs last month</h3>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {rows.map((r) => {
+          const delta = r.then != null && r.now != null ? r.now - r.then : null;
+          const good =
+            delta == null || delta === 0 || !r.better ? null : (r.better === 'up') === delta > 0;
+          const Arrow = delta != null && delta > 0 ? ArrowUpRight : ArrowDownRight;
+          return (
+            <div key={r.label} className="flex flex-col rounded-xl border border-line bg-card p-4">
+              <span className="text-sm text-ink-soft">{r.label}</span>
+              <span className="mt-1 flex items-baseline gap-1">
+                <span className="font-display text-2xl leading-none font-semibold text-ink tabular-nums">
+                  {fmt(r.now)}
+                </span>
+                {r.unit ? <span className="text-sm text-ink-soft">{r.unit}</span> : null}
+              </span>
+              <span
+                className={clsx(
+                  'mt-1 flex items-center gap-1 text-xs',
+                  good === true ? 'text-success' : good === false ? 'text-danger' : 'text-ink-soft',
+                )}
+              >
+                {delta == null || delta === 0 ? (
+                  'Same as last month'
+                ) : (
+                  <>
+                    <Arrow aria-hidden className="size-3.5" />
+                    {fmt(Math.abs(delta))} <span className="text-ink-soft">vs {fmt(r.then)}</span>
+                  </>
+                )}
+              </span>
+              <Sparkline
+                values={r.series}
+                tone={good === false ? 'bad' : good === true ? 'good' : 'neutral'}
+                className="mt-3 h-10 w-full"
+              />
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

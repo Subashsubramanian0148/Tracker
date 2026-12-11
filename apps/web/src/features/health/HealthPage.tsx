@@ -4,6 +4,7 @@ import { Activity, Cloud, Database, RefreshCw, Server, type LucideIcon } from 'l
 import { useApiHealth } from '../../api/projects';
 import { PageHeader } from '../../app/PageHeader';
 import { Card, CardHeader } from '../../components/ui/Card';
+import { Table, Td, Th, Tr } from '../../components/ui/Table';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { useMe } from '../../lib/auth';
@@ -19,7 +20,7 @@ const STATUS: Record<HealthStatus, { label: string; dot: string; text: string }>
 
 function StatusDot({ status }: { status: HealthStatus }) {
   return (
-    <span className="relative flex size-2.5">
+    <span className="relative flex size-3">
       {status === 'ok' && (
         <span
           className={clsx(
@@ -28,7 +29,7 @@ function StatusDot({ status }: { status: HealthStatus }) {
           )}
         />
       )}
-      <span className={clsx('relative size-2.5 rounded-full', STATUS[status].dot)} />
+      <span className={clsx('relative size-3 rounded-full', STATUS[status].dot)} />
     </span>
   );
 }
@@ -61,15 +62,13 @@ function ServiceCard({
   return (
     <Card className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <span className="flex items-center gap-2.5 text-sm font-medium text-ink">
+        <span className="flex items-center gap-3 text-sm font-medium text-ink">
           <span className="flex size-8 items-center justify-center rounded-lg border bg-muted">
             <Icon aria-hidden className="size-4 text-muted-foreground" />
           </span>
           {name}
         </span>
-        <span
-          className={clsx('flex items-center gap-1.5 text-xs font-medium', STATUS[status].text)}
-        >
+        <span className={clsx('flex items-center gap-2 text-xs font-medium', STATUS[status].text)}>
           <StatusDot status={status} />
           {STATUS[status].label}
         </span>
@@ -190,49 +189,43 @@ function HealthBody({ projectId }: { projectId: string }) {
             title="Recent sync runs"
             description="Each run reads what changed in Azure DevOps"
           />
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="py-2 pr-4 font-medium">Started</th>
-                  <th className="py-2 pr-4 font-medium">Trigger</th>
-                  <th className="py-2 pr-4 font-medium">Status</th>
-                  <th className="py-2 pr-4 text-right font-medium">Took</th>
-                  <th className="py-2 text-right font-medium">Items</th>
-                </tr>
-              </thead>
-              <tbody>
-                {h.recentRuns.map((r) => (
-                  <tr key={r.startedAt} className="border-b last:border-0">
-                    <td className="py-2 pr-4 whitespace-nowrap text-ink">
-                      {formatDateTime(r.startedAt)}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground capitalize">{r.trigger}</td>
-                    <td className="py-2 pr-4">
-                      <span
-                        className={clsx(
-                          'rounded-full px-2 py-0.5 text-xs font-medium',
-                          r.status === 'succeeded' && 'bg-success-soft text-success',
-                          r.status === 'failed' && 'bg-danger-soft text-danger',
-                          r.status === 'running' && 'bg-accent text-accent-foreground',
-                        )}
-                      >
-                        {r.status === 'succeeded'
-                          ? 'Done'
-                          : r.status === 'failed'
-                            ? 'Failed'
-                            : 'Running'}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-4 text-right text-muted-foreground">
-                      {ms(r.durationMs)}
-                    </td>
-                    <td className="py-2 text-right text-ink">{formatNumber(r.items)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table caption="Recent sync runs">
+            <thead>
+              <tr>
+                <Th>Started</Th>
+                <Th>Trigger</Th>
+                <Th>Status</Th>
+                <Th className="text-right">Took</Th>
+                <Th className="text-right">Items</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {h.recentRuns.map((r) => (
+                <Tr key={r.startedAt}>
+                  <Td className="whitespace-nowrap text-ink">{formatDateTime(r.startedAt)}</Td>
+                  <Td className="text-muted-foreground capitalize">{r.trigger}</Td>
+                  <Td>
+                    <span
+                      className={clsx(
+                        'rounded-full px-2 py-1 text-xs font-medium',
+                        r.status === 'succeeded' && 'bg-success-soft text-success',
+                        r.status === 'failed' && 'bg-danger-soft text-danger',
+                        r.status === 'running' && 'bg-accent text-accent-foreground',
+                      )}
+                    >
+                      {r.status === 'succeeded'
+                        ? 'Done'
+                        : r.status === 'failed'
+                          ? 'Failed'
+                          : 'Running'}
+                    </span>
+                  </Td>
+                  <Td className="text-right text-muted-foreground">{ms(r.durationMs)}</Td>
+                  <Td className="text-right text-ink">{formatNumber(r.items)}</Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
         </Card>
 
         <Card>
@@ -250,7 +243,7 @@ function HealthBody({ projectId }: { projectId: string }) {
                 className="flex items-center justify-between border-b pb-3 last:border-0"
               >
                 <dt className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Activity aria-hidden className="size-3.5" />
+                  <Activity aria-hidden className="size-4" />
                   {label}
                 </dt>
                 <dd className="font-number text-ink">{formatNumber(n)}</dd>

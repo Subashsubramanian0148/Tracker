@@ -1,4 +1,5 @@
 import type {
+  WhyStuckSuggestion,
   CreateDelayReasonBody,
   DelayReason,
   Paged,
@@ -124,6 +125,17 @@ export function useSummaryEnabled(projectId: string) {
         signal,
       ),
     staleTime: Infinity,
+  });
+}
+
+/** Asks the AI why a delayed item is stuck. Saves nothing. */
+export function useWhyStuck(projectId: string, workItemId: number) {
+  return useMutation({
+    mutationFn: () =>
+      api.post<WhyStuckSuggestion>(
+        `/projects/${seg(projectId)}/work-items/${seg(workItemId)}/why-stuck`,
+        {},
+      ),
   });
 }
 

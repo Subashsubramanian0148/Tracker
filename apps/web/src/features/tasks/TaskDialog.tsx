@@ -167,7 +167,7 @@ function TaskForm({ task, onDone }: { task: Task | null; onDone: () => void }) {
           onChange={(v) => setStatus(v as TaskStatus)}
           options={STATUS_OPTIONS}
         />
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <label htmlFor="task-due" className="text-xs font-medium text-muted-foreground">
             Due date (optional)
           </label>
@@ -185,7 +185,7 @@ function TaskForm({ task, onDone }: { task: Task | null; onDone: () => void }) {
         onOpenChange={setDetailsOpen}
         className="rounded-lg border px-4 py-3"
       >
-        <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-1.5 text-sm font-medium text-secondary-foreground">
+        <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2 text-sm font-medium text-secondary-foreground">
           <ChevronRight
             aria-hidden
             className="size-4 transition-transform group-data-[state=open]:rotate-90"

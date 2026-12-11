@@ -81,7 +81,7 @@ function AppShell() {
             />
           </SheetContent>
         </Sheet>
-        <div className="flex min-w-0 flex-1 flex-col gap-4 p-3 sm:p-4 lg:gap-5 lg:p-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-4 p-4 sm:p-6 lg:gap-6 lg:px-10 lg:py-8 xl:px-12">
           <MobileMenuButton onOpenMenu={() => setDrawerOpen(true)} />
           <main
             id="main"

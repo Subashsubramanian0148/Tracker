@@ -13,7 +13,7 @@ export function AdminLayout() {
       <PageHeader
         title="Admin"
         badge={
-          <DarkPill icon={<ShieldCheck aria-hidden className="size-3.5" />}>Restricted</DarkPill>
+          <DarkPill icon={<ShieldCheck aria-hidden className="size-4" />}>Restricted</DarkPill>
         }
         tabsLabel="Admin sections"
         tabs={[

@@ -45,13 +45,13 @@ export function WorkItemCard({ item, projectId, now }: WorkItemCardProps) {
       className="group block rounded-[14px] bg-tile p-4 transition-colors hover:bg-tile-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >
       <div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-md bg-surface/80 px-2 py-0.5 font-display text-[11px] font-semibold tracking-wide text-ink-soft tabular-nums">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-md bg-surface/80 px-2 py-1 font-display text-[12px] font-semibold tracking-wide text-ink-soft tabular-nums">
             {code} · {item.id}
           </span>
           {item.isDelayed ? (
             <Hint content={flagsText}>
-              <span className="inline-flex items-center gap-1 rounded-md bg-amber-soft px-2 py-0.5 text-[11px] font-semibold text-amber-ink">
+              <span className="inline-flex items-center gap-1 rounded-md bg-amber-soft px-2 py-1 text-[12px] font-semibold text-amber-ink">
                 <TriangleAlert aria-hidden className="size-3" />
                 Delayed
                 {flagsText ? <span className="sr-only">: {flagsText}</span> : null}
@@ -59,17 +59,17 @@ export function WorkItemCard({ item, projectId, now }: WorkItemCardProps) {
             </Hint>
           ) : null}
           {item.isDelayed && item.hasDelayReason ? (
-            <span className="inline-flex items-center gap-1 rounded-md bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success">
+            <span className="inline-flex items-center gap-1 rounded-md bg-success-soft px-2 py-1 text-[12px] font-semibold text-success">
               <CircleCheck aria-hidden className="size-3" />
               Reason added
             </span>
           ) : null}
         </div>
 
-        <h4 className="mt-2.5 line-clamp-2 font-display text-[15px] leading-snug font-semibold text-ink">
+        <h4 className="mt-3 line-clamp-2 font-display text-[16px] leading-snug font-semibold text-ink">
           {item.title}
         </h4>
-        <p className="mt-1 truncate text-[13px] text-muted-foreground tabular-nums">
+        <p className="mt-1 truncate text-[12px] text-muted-foreground tabular-nums">
           {secondaryLine(item, now)}
           {item.dueDate ? (
             <>
@@ -87,7 +87,7 @@ export function WorkItemCard({ item, projectId, now }: WorkItemCardProps) {
             {item.assignedTo ? (
               <span className="flex min-w-0 items-center gap-2">
                 <Avatar name={item.assignedTo.displayName} seed={item.assignedTo.id} size="xs" />
-                <span className="truncate text-[13px] text-ink-soft">
+                <span className="truncate text-[12px] text-ink-soft">
                   {item.assignedTo.displayName}
                 </span>
               </span>
@@ -95,7 +95,7 @@ export function WorkItemCard({ item, projectId, now }: WorkItemCardProps) {
               <span />
             )}
             {item.effort !== null ? (
-              <span className="shrink-0 text-[13px] font-medium text-ink-soft tabular-nums">
+              <span className="shrink-0 text-[12px] font-medium text-ink-soft tabular-nums">
                 {item.effort} {item.effort === 1 ? 'pt' : 'pts'}
               </span>
             ) : null}

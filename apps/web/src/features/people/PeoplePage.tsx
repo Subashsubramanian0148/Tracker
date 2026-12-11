@@ -77,7 +77,7 @@ function PeopleContent() {
         role="note"
         className="mb-5 flex items-start gap-3 rounded-2xl border border-[#fcd9b6] bg-warn-soft px-4 py-3 text-sm text-[#7c2d12]"
       >
-        <ShieldAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
+        <ShieldAlert aria-hidden className="mt-1 size-5 shrink-0" />
         <p>
           <strong className="font-semibold">Individual metrics are confidential.</strong> Your
           access is logged. Use these numbers to support people, not to rank them.
@@ -122,7 +122,7 @@ function PeopleContent() {
             {query.data.map((p) => (
               <Tr key={p.person.id}>
                 <Td>
-                  <span className="flex items-center gap-2.5">
+                  <span className="flex items-center gap-3">
                     <Avatar name={p.person.displayName} seed={p.person.id} size="sm" />
                     <span className="min-w-0">
                       <span className="block font-medium">{p.person.displayName}</span>

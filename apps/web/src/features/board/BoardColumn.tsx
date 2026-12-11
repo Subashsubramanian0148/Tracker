@@ -38,12 +38,12 @@ export function BoardColumn({ title, barClass, items, projectId, now, loading }:
       aria-labelledby={headingId}
       className="flex max-h-[calc(100dvh-20rem)] min-h-72 w-[85vw] max-w-sm shrink-0 snap-start flex-col rounded-2xl border border-line bg-surface sm:w-80 lg:w-auto lg:max-w-none lg:min-w-0"
     >
-      <header className="flex items-center gap-2.5 px-4 pt-4 pb-3">
+      <header className="flex items-center gap-3 px-4 pt-4 pb-3">
         <span aria-hidden className={clsx('h-4 w-1 rounded-full', barClass)} />
-        <h3 id={headingId} className="font-display text-[15px] font-semibold">
+        <h3 id={headingId} className="font-display text-[16px] font-semibold">
           {title}
         </h3>
-        <span className="rounded-full bg-pill px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+        <span className="rounded-full bg-pill px-2 py-1 text-xs font-medium text-muted-foreground tabular-nums">
           {loading ? '…' : items.length}
           <span className="sr-only"> items</span>
         </span>

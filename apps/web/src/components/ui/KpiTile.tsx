@@ -34,7 +34,7 @@ export function KpiTile({
       )}
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 font-display text-[13px] leading-snug font-medium text-muted-foreground">
+        <p className="min-w-0 font-display text-[12px] leading-snug font-medium text-muted-foreground">
           {label}
         </p>
         {info ? (
@@ -44,7 +44,7 @@ export function KpiTile({
               aria-label={`About ${label}: ${info}`}
               className="-m-1 shrink-0 cursor-help rounded-full p-1 text-faint hover:text-foreground"
             >
-              <Info aria-hidden className="size-3.5" />
+              <Info aria-hidden className="size-4" />
             </button>
           </Hint>
         ) : icon ? (

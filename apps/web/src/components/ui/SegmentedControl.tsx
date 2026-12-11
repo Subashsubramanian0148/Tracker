@@ -37,12 +37,12 @@ export function SegmentedControl<T extends string>({
         <ToggleGroupItem
           key={o.value}
           value={o.value}
-          className="h-8 shrink-0 cursor-pointer gap-1.5 rounded-md! border-0 px-3 text-[13px] whitespace-nowrap text-muted-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+          className="h-8 shrink-0 cursor-pointer gap-2 rounded-md! border-0 px-3 text-[12px] whitespace-nowrap text-muted-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm"
         >
           {o.icon}
           {o.label}
           {o.count !== undefined ? (
-            <span className="rounded-full bg-secondary px-1.5 text-[11px] tabular-nums">
+            <span className="rounded-full bg-secondary px-2 text-[12px] tabular-nums">
               {o.count}
             </span>
           ) : null}

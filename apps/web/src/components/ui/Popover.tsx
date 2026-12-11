@@ -46,7 +46,7 @@ export function Popover({
       <PopoverContent
         align={align}
         aria-label={label}
-        className={cn('w-auto min-w-56 p-1.5', panelClassName)}
+        className={cn('w-auto min-w-56 p-2', panelClassName)}
       >
         {children(() => setOpen(false))}
       </PopoverContent>

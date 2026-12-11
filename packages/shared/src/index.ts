@@ -269,6 +269,14 @@ export interface WorkItemDetail extends WorkItemSummary {
   /** Set when the team agreed the item wasn't really late. */
   dismissal: { reason: string; by: string; at: string } | null;
   attachments: { name: string; url: string; sizeBytes: number | null }[];
+  /** Who created this item in Azure DevOps (first revision). */
+  createdBy: PersonRef | null;
+  /** The item this one belongs to (its parent: a story for a task, a feature for a story). */
+  story: { id: number; title: string; type: string; createdBy: PersonRef | null } | null;
+  /** The BA: whoever created the story (the item itself, or the story a task sits under). */
+  ba: PersonRef | null;
+  /** When the item entered the team's area path, i.e. reached the UX team. */
+  reachedUxAt: string | null;
 }
 
 export const dismissDelayBody = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
@@ -666,6 +674,18 @@ export interface TeamAiSummary {
   upward: string;
   model: string;
   generatedAt: string;
+}
+
+/** AI guess at why a delayed item is stuck; becomes a delay reason only when a person confirms it. */
+export interface WhyStuckSuggestion {
+  /** One of the team's delay categories, or null when the facts don't point to one. */
+  categoryId: string | null;
+  category: string | null;
+  /** Plain explanation, ready to save as the delay reason's comment. */
+  comment: string;
+  confidence: 'high' | 'medium' | 'low';
+  /** The fact it is based on, e.g. a quoted comment with its date. */
+  evidence: string;
 }
 
 export interface WorkItemAiSummary {

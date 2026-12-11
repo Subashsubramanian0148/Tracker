@@ -44,7 +44,7 @@ export function CardHeader({
         <h3 id={id} className="text-base font-semibold text-ink">
           {title}
         </h3>
-        {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
+        {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {action}
     </div>

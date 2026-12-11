@@ -58,7 +58,7 @@ export function CountBadge({
     <span
       aria-label={label}
       className={clsx(
-        'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] leading-none font-semibold tabular-nums',
+        'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-2 text-[12px] leading-none font-semibold tabular-nums',
         tone === 'teal' && 'bg-primary text-primary-foreground',
         tone === 'orange' && 'bg-warn-strong text-white',
         tone === 'grey' && 'bg-secondary text-muted-foreground',

@@ -32,7 +32,7 @@ export function ChartFigure({
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-base font-semibold">{title}</h3>
-          <figcaption className="mt-0.5 text-sm text-muted-foreground">{summary}</figcaption>
+          <figcaption className="mt-1 text-sm text-muted-foreground">{summary}</figcaption>
         </div>
         {action}
       </div>
@@ -77,10 +77,10 @@ export function LegendItem({
   shape?: 'dot' | 'bar';
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+    <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
       <span
         aria-hidden
-        className={clsx(shape === 'dot' ? 'size-2.5 rounded-full' : 'h-2.5 w-4 rounded-sm')}
+        className={clsx(shape === 'dot' ? 'size-3 rounded-full' : 'h-3 w-4 rounded-sm')}
         style={{ backgroundColor: color }}
       />
       {label}

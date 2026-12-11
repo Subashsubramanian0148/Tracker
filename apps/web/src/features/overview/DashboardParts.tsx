@@ -1,14 +1,6 @@
 import clsx from 'clsx';
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ArrowDownRight,
-  ArrowUpRight,
-  ChevronRight,
-  TrendingDown,
-  TrendingUp,
-} from 'lucide-react';
+import { SortIcon, TABLE_CARD, TH_CLASS, type SortDir } from '../../components/ui/Table';
+import { ArrowDownRight, ArrowUpRight, ChevronRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 type Tone = 'good' | 'bad' | 'neutral';
@@ -21,8 +13,11 @@ const TONE_TEXT: Record<Tone, string> = {
 export type Tint = 'green' | 'amber' | 'rose' | 'violet' | 'sky';
 
 /** Reference table look: grey rounded header strip, row lines only. */
-export const TABLE_STYLE =
-  'overflow-hidden rounded-xl border border-line bg-card [&>div]:rounded-none [&>div]:border-0 [&_thead_th]:bg-transparent [&_thead_th]:border-b [&_thead_th]:border-line [&_thead_th]:px-4 [&_thead_th]:py-3 [&_thead_tr]:border-0 [&_tbody_td]:border-line [&_tbody_td]:px-4 [&_tbody_td]:py-3 [&_tbody_tr:last-child_td]:border-b-0';
+export const TABLE_STYLE = clsx(
+  TABLE_CARD,
+  'overflow-x-auto',
+  '[&>div]:rounded-none [&>div]:border-0 [&_thead_tr]:border-0 [&_tbody_td]:border-b [&_tbody_td]:border-line [&_tbody_td]:px-5 [&_tbody_td]:py-4 [&_tbody_tr:last-child_td]:border-b-0',
+);
 
 /** Row of stat cards. */
 export function StatPanel({ children }: { children: ReactNode }) {
@@ -71,7 +66,7 @@ export function StatCard({
       ) : null}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-ink/60">{label}</span>
-        <span className="mt-1 flex items-baseline gap-1.5">
+        <span className="mt-1 flex items-baseline gap-2">
           <span
             className={clsx(
               'font-display text-2xl leading-none font-semibold tracking-tight tabular-nums',
@@ -84,7 +79,7 @@ export function StatCard({
           {badge ? (
             <span
               className={clsx(
-                'ml-auto inline-flex items-center gap-0.5 text-xs font-medium',
+                'ml-auto inline-flex items-center gap-1 text-xs font-medium',
                 badge.tone === 'bad'
                   ? 'text-danger'
                   : badge.tone === 'good'
@@ -121,14 +116,14 @@ export function StatCard({
 
 function TriangleUp() {
   return (
-    <svg aria-hidden viewBox="0 0 10 10" className="size-2.5 fill-current">
+    <svg aria-hidden viewBox="0 0 10 10" className="size-3 fill-current">
       <path d="M5 1.5 9 8.5H1z" />
     </svg>
   );
 }
 function TriangleDown() {
   return (
-    <svg aria-hidden viewBox="0 0 10 10" className="size-2.5 fill-current">
+    <svg aria-hidden viewBox="0 0 10 10" className="size-3 fill-current">
       <path d="M5 8.5 1 1.5h8z" />
     </svg>
   );
@@ -140,6 +135,9 @@ export function TableCard({
   icon,
   iconClass,
   title,
+  plain,
+  panel,
+  tabs,
   meta,
   action,
   children,
@@ -147,27 +145,48 @@ export function TableCard({
   id?: string;
   icon?: ReactNode;
   iconClass?: string;
-  title: string;
+  title?: string;
+  /** No grey frame: heading on the page, then the table. */
+  plain?: boolean;
+  /** Its own soft grey panel, so the table reads apart from the white cards around it. */
+  panel?: boolean;
+  /** Replaces the title with a switch between views. */
+  tabs?: ReactNode;
   meta?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-4 rounded-2xl border border-line bg-muted/60 p-2">
-      <div className="flex h-11 flex-wrap items-center justify-between gap-3 px-2 pb-1.5">
-        <h3 className="flex items-center gap-2.5 text-base font-semibold text-ink">
+    <section
+      id={id}
+      className={clsx(
+        'scroll-mt-4',
+        panel
+          ? 'rounded-2xl border border-line bg-muted/50 p-4 sm:p-5'
+          : tabs || plain
+            ? ''
+            : 'rounded-2xl border border-line bg-muted/60 p-2',
+      )}
+    >
+      <div
+        className={clsx(
+          'flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2',
+          panel ? 'pb-4' : tabs || plain ? 'pb-3' : 'px-2 pb-2',
+        )}
+      >
+        <h3 className="flex flex-wrap items-center gap-x-3 gap-y-2 text-base font-semibold text-ink">
           {icon ? (
             <span
               className={clsx(
-                'grid size-6 place-items-center rounded-md text-white [&_svg]:size-3.5',
+                'grid size-6 place-items-center rounded-md text-white [&_svg]:size-4',
                 iconClass,
               )}
             >
               {icon}
             </span>
           ) : null}
-          {title}
-          {meta ? <span className="text-sm text-ink-soft">{meta}</span> : null}
+          {tabs ?? title}
+          {meta ? <span className="text-sm font-normal text-ink-soft">{meta}</span> : null}
         </h3>
         {action}
       </div>
@@ -176,7 +195,7 @@ export function TableCard({
   );
 }
 
-export type SortDir = 'asc' | 'desc';
+export type { SortDir } from '../../components/ui/Table';
 export interface SortState<K extends string> {
   key: K;
   dir: SortDir;
@@ -226,30 +245,16 @@ export function Th({
   sort?: SortDir | null;
   onSort?: () => void;
 }) {
-  const SortIcon = sort === 'asc' ? ArrowUp : sort === 'desc' ? ArrowDown : ArrowUpDown;
-  const label = <span className="flex items-center gap-1.5">{children}</span>;
+  const label = <span className="flex items-center gap-2">{children}</span>;
   return (
     <th
       aria-sort={sort === 'asc' ? 'ascending' : sort === 'desc' ? 'descending' : undefined}
-      className={clsx(
-        'border-line px-4 py-2.5 text-left text-xs font-medium whitespace-nowrap text-ink-soft',
-        className,
-      )}
+      className={clsx(TH_CLASS, className)}
     >
       {onSort ? (
-        <button
-          type="button"
-          onClick={onSort}
-          className="group inline-flex items-center gap-1.5 text-left"
-        >
+        <button type="button" onClick={onSort} className="group inline-flex items-center gap-1">
           {label}
-          <SortIcon
-            aria-hidden
-            className={clsx(
-              'size-3.5 shrink-0',
-              sort ? 'text-primary' : 'text-ink-soft/60 group-hover:text-ink-soft',
-            )}
-          />
+          <SortIcon dir={sort} />
         </button>
       ) : (
         label
@@ -275,7 +280,7 @@ export function TableSearch({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       aria-label={placeholder}
-      className="w-56 rounded-lg border border-line bg-card px-3 py-1.5 text-sm placeholder:text-ink-soft focus:ring-2 focus:ring-ring/30 focus:outline-none"
+      className="w-56 rounded-lg border border-line bg-card px-3 py-2 text-sm placeholder:text-ink-soft focus:ring-2 focus:ring-ring/30 focus:outline-none"
     />
   );
 }
@@ -325,10 +330,7 @@ export function BreakdownCard({
               {trend.tone && trend.tone !== 'neutral' ? (
                 <TrendIcon
                   aria-hidden
-                  className={clsx(
-                    'size-3.5',
-                    trend.tone === 'bad' ? 'text-danger' : 'text-success',
-                  )}
+                  className={clsx('size-4', trend.tone === 'bad' ? 'text-danger' : 'text-success')}
                 />
               ) : null}
               <span
@@ -364,7 +366,7 @@ export function BreakdownCard({
                   >
                     <span className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-2 font-medium text-ink">
-                        <span aria-hidden className={clsx('size-2.5 rounded-full', s.swatch)} />
+                        <span aria-hidden className={clsx('size-3 rounded-full', s.swatch)} />
                         {s.label}
                       </span>
                       <span className="tabular-nums">
@@ -372,7 +374,7 @@ export function BreakdownCard({
                         <span className="font-medium text-ink">({pct}%)</span>
                       </span>
                     </span>
-                    <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-muted">
+                    <span className="mt-2 block h-2 overflow-hidden rounded-full bg-muted">
                       <span
                         className={clsx('block h-full rounded-full', s.swatch)}
                         style={{ width: `${pct}%` }}
@@ -408,13 +410,13 @@ export function LoadChart({
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold text-ink">Load per person</h3>
-          <p className="mt-0.5 text-xs text-ink-soft">Click a name to see their tasks</p>
+          <p className="mt-1 text-xs text-ink-soft">Click a name to see their tasks</p>
         </div>
         <div className="flex items-center gap-3 text-xs text-ink-soft">
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-2">
             <span className="size-2 rounded-sm bg-ink-soft/20" /> Moving
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-2">
             <span className="size-2 rounded-sm bg-danger/45" /> Stuck
           </span>
         </div>
@@ -426,10 +428,10 @@ export function LoadChart({
               type="button"
               onClick={() => onPick(r.key)}
               title={`${r.name}: ${r.total} tasks, ${r.stuck} stuck`}
-              className="group grid w-full grid-cols-[7rem_1fr_6.5rem_1rem] items-center gap-3 rounded-md px-1.5 py-1 text-left text-sm transition-colors hover:bg-muted"
+              className="group grid w-full grid-cols-[7rem_1fr_6.5rem_1rem] items-center gap-3 rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-muted"
             >
               <span className="truncate text-ink">{r.name}</span>
-              <span className="flex h-2.5 overflow-hidden rounded-full bg-muted">
+              <span className="flex h-3 overflow-hidden rounded-full bg-muted">
                 <span
                   className="h-full bg-ink-soft/20"
                   style={{ width: `${((r.total - r.stuck) / max) * 100}%` }}
@@ -464,7 +466,7 @@ export function ViewAllButton({ onClick }: { onClick: () => void }) {
       className="inline-flex h-9 items-center gap-1 rounded-lg border border-line px-3 text-xs font-medium text-ink transition-colors hover:bg-muted"
     >
       View all
-      <ArrowUpRight aria-hidden className="size-3.5" />
+      <ArrowUpRight aria-hidden className="size-4" />
     </button>
   );
 }
@@ -482,6 +484,10 @@ export interface SummaryMetric {
   sparkTone?: 'good' | 'bad' | 'neutral';
   /** 'alert' paints the label and value red to draw the eye first. */
   alert?: boolean;
+  /** Icon on the card's tinted left panel. */
+  icon?: ReactNode;
+  /** Classes for that panel, e.g. 'bg-danger-soft text-danger'. */
+  tint?: string;
   onView?: () => void;
 }
 
@@ -494,71 +500,79 @@ export function PerformanceSummary({
   footer,
 }: {
   footer?: ReactNode;
-  title: string;
-  subtitle: string;
+  title?: string;
+  subtitle?: string;
   metrics: SummaryMetric[];
   /** Small status counts shown in a row under the main numbers. */
   counts?: { label: string; value: number; onView?: () => void }[];
 }) {
   return (
-    <section className="rounded-2xl border border-line bg-card p-7 shadow-xs">
-      <h3 className="text-base font-semibold text-ink">{title}</h3>
-      <p className="mt-0.5 text-sm text-ink-soft">{subtitle}</p>
-      <div className="mt-8 grid gap-y-6 sm:grid-cols-3">
-        {metrics.map((m) => {
-          const good = m.change?.tone !== 'bad';
-          const Arrow = m.change?.up ? ArrowUpRight : ArrowDownRight;
-          return (
-            <button
-              key={m.label}
-              type="button"
-              onClick={m.onView}
-              disabled={!m.onView}
-              className="flex items-end justify-between gap-4 border-line text-left outline-none focus-visible:bg-muted/40 sm:px-6 sm:first:pl-0 sm:last:pr-0 sm:[&:not(:last-child)]:border-r"
-            >
-              <span className="min-w-0">
-                <span
-                  className={clsx(
-                    'flex items-center gap-1.5 text-sm font-medium',
-                    m.alert ? 'text-danger' : 'text-ink/60',
-                  )}
-                >
-                  {m.alert ? <span aria-hidden className="size-2 rounded-full bg-danger" /> : null}
-                  {m.label}
-                </span>
-                <span className="mt-1.5 flex items-baseline gap-1.5">
+    <section aria-label={title ?? 'Performance summary'}>
+      {title ? (
+        <div className="flex min-h-11 flex-wrap items-baseline gap-x-3 gap-y-1 pb-3">
+          <h3 className="text-base font-semibold text-ink">{title}</h3>
+          {subtitle ? <p className="text-sm text-ink-soft">{subtitle}</p> : null}
+        </div>
+      ) : null}
+      <div className="rounded-xl border border-line bg-card px-6 py-5">
+        <div className="grid gap-y-6 sm:grid-cols-3">
+          {metrics.map((m) => {
+            const good = m.change?.tone !== 'bad';
+            const Arrow = m.change?.up ? ArrowUpRight : ArrowDownRight;
+            return (
+              <button
+                key={m.label}
+                type="button"
+                onClick={m.onView}
+                disabled={!m.onView}
+                className="flex items-end justify-between gap-6 border-line text-left outline-none focus-visible:bg-muted/40 sm:px-6 sm:first:pl-0 sm:last:pr-0 sm:[&:not(:last-child)]:border-r"
+              >
+                <span className="min-w-0">
                   <span
                     className={clsx(
-                      'font-display text-3xl leading-none font-semibold tracking-tight tabular-nums',
-                      m.alert ? 'text-danger' : 'text-ink',
+                      'flex items-center gap-2 text-sm',
+                      m.alert ? 'font-medium text-danger' : 'text-ink-soft',
                     )}
                   >
-                    {m.value}
+                    {m.alert ? (
+                      <span aria-hidden className="size-2 rounded-full bg-danger" />
+                    ) : null}
+                    {m.label}
                   </span>
-                  {m.unit ? <span className="text-sm text-ink-soft">{m.unit}</span> : null}
-                </span>
-                <span className="mt-2 flex items-center gap-1 text-xs">
-                  {m.change ? (
+                  <span className="mt-1 flex items-baseline gap-2">
                     <span
                       className={clsx(
-                        'inline-flex items-center gap-0.5 font-medium',
-                        good ? 'text-success' : 'text-danger',
+                        'font-display text-2xl leading-none font-semibold tracking-tight tabular-nums',
+                        m.alert ? 'text-danger' : 'text-ink',
                       )}
                     >
-                      <Arrow aria-hidden className="size-3.5" />
-                      {m.change.text}
+                      {m.value}
                     </span>
-                  ) : null}
-                  <span className="truncate text-ink-soft">{m.note}</span>
+                    {m.unit ? <span className="text-sm text-ink-soft">{m.unit}</span> : null}
+                  </span>
+                  <span className="mt-1 flex items-center gap-1 text-sm">
+                    {m.change ? (
+                      <span
+                        className={clsx(
+                          'inline-flex items-center gap-1 font-medium',
+                          good ? 'text-success' : 'text-danger',
+                        )}
+                      >
+                        <Arrow aria-hidden className="size-4" />
+                        {m.change.text}
+                      </span>
+                    ) : null}
+                    <span className="truncate text-ink-soft">{m.note}</span>
+                  </span>
                 </span>
-              </span>
-              <Sparkline
-                values={m.series}
-                tone={m.change ? (good ? 'good' : 'bad') : (m.sparkTone ?? 'good')}
-              />
-            </button>
-          );
-        })}
+                <Sparkline
+                  values={m.series}
+                  tone={m.change ? (good ? 'good' : 'bad') : (m.sparkTone ?? 'good')}
+                />
+              </button>
+            );
+          })}
+        </div>
       </div>
       {footer ? <div className="mt-8 border-t border-line pt-8">{footer}</div> : null}
       {counts?.length ? (
@@ -572,13 +586,13 @@ export function PerformanceSummary({
               className="group flex items-center justify-between gap-3 text-left lg:px-5 lg:first:pl-0 lg:last:pr-0"
             >
               <span className="text-sm font-medium text-ink/60">{c.label}</span>
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-2">
                 <span className="text-lg font-semibold text-ink tabular-nums">{c.value}</span>
                 <span className="text-sm text-ink-soft">tasks</span>
                 {c.onView ? (
                   <ArrowUpRight
                     aria-hidden
-                    className="size-3.5 text-ink-soft opacity-0 transition-opacity group-hover:opacity-100"
+                    className="size-4 text-ink-soft opacity-0 transition-opacity group-hover:opacity-100"
                   />
                 ) : null}
               </span>
@@ -590,38 +604,106 @@ export function PerformanceSummary({
   );
 }
 
-function Sparkline({ values, tone }: { values: number[]; tone: 'good' | 'bad' | 'neutral' }) {
-  const W = 88;
-  const H = 36;
-  const max = Math.max(1, ...values);
-  const min = Math.min(0, ...values);
-  const x = (i: number) => (values.length > 1 ? (i / (values.length - 1)) * W : W / 2);
-  const y = (v: number) => H - 2 - ((v - min) / (max - min || 1)) * (H - 4);
-  const line = values.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join(' ');
+/** Pill switch between views of one table, e.g. Delayed / May slip. */
+export function TableTabs<K extends string>({
+  tabs,
+  value,
+  onChange,
+  label,
+}: {
+  tabs: { key: K; label: string; count: number; dot?: string }[];
+  value: K;
+  onChange: (key: K) => void;
+  label: string;
+}) {
+  return (
+    <span
+      role="tablist"
+      aria-label={label}
+      className="inline-flex shrink-0 rounded-lg border border-line bg-card p-1"
+    >
+      {tabs.map((t) => {
+        const active = t.key === value;
+        return (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(t.key)}
+            className={clsx(
+              'inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap transition-colors',
+              active
+                ? 'bg-ink/[0.06] font-semibold text-ink'
+                : 'font-medium text-ink-soft hover:text-ink',
+            )}
+          >
+            {t.dot && t.count > 0 ? (
+              <span aria-hidden className={clsx('size-2 rounded-full', t.dot)} />
+            ) : null}
+            {t.label}
+            <span
+              className={clsx(
+                'min-w-5 rounded-full px-2 text-xs tabular-nums',
+                active ? 'bg-ink/[0.08] text-ink' : 'bg-ink/[0.05] text-ink-soft',
+              )}
+            >
+              {t.count}
+            </span>
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+/** Tiny trend line that stretches to fill the space beside a metric. */
+export function Sparkline({
+  values,
+  tone,
+  className,
+}: {
+  values: number[];
+  tone: 'good' | 'bad' | 'neutral';
+  /** Replaces the default sizing (hidden below xl, up to 10rem wide). */
+  className?: string;
+}) {
+  if (values.length < 2) return null;
+  const max = Math.max(...values, 1);
+  const w = 100;
+  const h = 40;
+  const pts = values.map((v, i): [number, number] => [
+    (i / (values.length - 1)) * w,
+    h - 4 - (v / max) * (h - 8),
+  ]);
+  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+  const colour =
+    tone === 'bad'
+      ? 'var(--color-danger)'
+      : tone === 'neutral'
+        ? 'var(--color-ink-soft)'
+        : 'var(--color-success)';
   const id = `spark-${tone}`;
   return (
     <svg
       aria-hidden
-      viewBox={`0 0 ${W} ${H}`}
-      className={clsx(
-        'h-9 w-22 shrink-0',
-        tone === 'good' ? 'text-success' : tone === 'bad' ? 'text-danger' : 'text-ink/35',
-      )}
+      viewBox={`0 0 ${w} ${h}`}
+      preserveAspectRatio="none"
+      className={className ?? 'hidden h-10 max-w-40 min-w-16 flex-1 xl:block'}
     >
       <defs>
-        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor="currentColor" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={colour} stopOpacity="0.18" />
+          <stop offset="1" stopColor={colour} stopOpacity="0" />
         </linearGradient>
       </defs>
-      <path d={`${line} L${W},${H} L0,${H} Z`} fill={`url(#${id})`} />
+      <path d={`${line} L${w} ${h} L0 ${h} Z`} fill={`url(#${id})`} />
       <path
         d={line}
         fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinejoin="round"
-        strokeLinecap="round"
+        stroke={colour}
+        strokeWidth="1.5"
+        vectorEffect="non-scaling-stroke"
       />
     </svg>
   );

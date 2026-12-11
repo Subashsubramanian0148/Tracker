@@ -86,7 +86,7 @@ export function ChangesTable({ changes }: { changes: WorkItemChange[] }) {
                   <span className="text-muted-foreground">
                     <TruncatedText text={c.oldValue} />
                   </span>
-                  <span aria-hidden className="mx-1.5 text-faint">
+                  <span aria-hidden className="mx-2 text-faint">
                     →
                   </span>
                   <span className="sr-only"> changed to </span>

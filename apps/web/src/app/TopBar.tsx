@@ -35,7 +35,8 @@ export function HeaderActions() {
     <div className="flex items-center gap-2 sm:gap-3">
       {TASKS_ENABLED ? <ModeSwitch /> : null}
       {summary && !inTasks ? <SyncStatus lastSyncedAt={summary.lastSyncedAt} /> : null}
-      {inTasks || onOverview ? null : (
+      {/* Only pages with a table to export show the button; it never sits there disabled. */}
+      {inTasks || onOverview || !source ? null : (
         <GradientButton
           disabled={!source}
           onClick={() => source && exportCurrent(source)}
@@ -77,10 +78,10 @@ function SyncStatus({ lastSyncedAt }: { lastSyncedAt: string | null }) {
 
   return (
     <div className="hidden items-center gap-2 sm:flex">
-      <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground" aria-live="polite">
+      <p className="flex items-center gap-2 text-[12px] text-muted-foreground" aria-live="polite">
         <span
           aria-hidden
-          className={`size-1.5 rounded-full ${syncing ? 'animate-pulse bg-warn' : 'bg-success'}`}
+          className={`size-2 rounded-full ${syncing ? 'animate-pulse bg-warn' : 'bg-success'}`}
         />
         {syncing
           ? 'Syncing…'
@@ -96,9 +97,9 @@ function SyncStatus({ lastSyncedAt }: { lastSyncedAt: string | null }) {
             setRequestedAt(Date.now());
             sync.mutate({ full: false }, { onError: () => setRequestedAt(null) });
           }}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-sm font-medium text-ink transition-colors hover:bg-muted disabled:opacity-60"
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-card px-3 text-sm font-medium text-ink transition-colors hover:bg-muted disabled:opacity-60"
         >
-          <RefreshCw aria-hidden className={`size-3.5 ${syncing ? 'animate-spin' : ''}`} />
+          <RefreshCw aria-hidden className={`size-4 ${syncing ? 'animate-spin' : ''}`} />
           Sync now
         </button>
       ) : null}

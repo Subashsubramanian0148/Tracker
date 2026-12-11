@@ -235,13 +235,13 @@ function VerifyChain() {
           result.intact ? (
             <Badge
               tone="success"
-              icon={<ShieldCheck aria-hidden className="size-3.5" />}
+              icon={<ShieldCheck aria-hidden className="size-4" />}
               title={`Checked ${formatDateTime(result.at)}`}
             >
               Chain intact · checked {formatDateTime(result.at)}
             </Badge>
           ) : (
-            <Badge tone="danger" icon={<ShieldAlert aria-hidden className="size-3.5" />}>
+            <Badge tone="danger" icon={<ShieldAlert aria-hidden className="size-4" />}>
               Chain broken at entry {result.firstBrokenId}
             </Badge>
           )
@@ -319,7 +319,7 @@ function Details({ details }: { details: Record<string, unknown> | null }) {
         <span className="hidden group-data-[state=open]:inline">Hide details</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <pre className="mt-2 max-h-64 max-w-md overflow-auto rounded-xl bg-sidebar p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-ink-soft">
+        <pre className="mt-2 max-h-64 max-w-md overflow-auto rounded-xl bg-sidebar p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-ink-soft">
           {json}
         </pre>
       </CollapsibleContent>

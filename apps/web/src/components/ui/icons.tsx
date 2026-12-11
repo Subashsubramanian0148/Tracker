@@ -3,7 +3,7 @@ import clsx from 'clsx';
 /** Small diamond used for tab markers and the active-nav marker. */
 export function DiamondMark({ filled, className }: { filled?: boolean; className?: string }) {
   return (
-    <svg aria-hidden viewBox="0 0 10 10" className={clsx('size-2.5 shrink-0', className)}>
+    <svg aria-hidden viewBox="0 0 10 10" className={clsx('size-3 shrink-0', className)}>
       <path
         d="M5 0.8 9.2 5 5 9.2 0.8 5Z"
         fill={filled ? 'currentColor' : 'none'}

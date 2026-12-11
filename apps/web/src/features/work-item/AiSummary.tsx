@@ -83,7 +83,7 @@ function Analysing() {
         {LINES.map((l, i) => (
           <span
             key={i}
-            className="keep-motion absolute h-1.5 animate-stream-in rounded-full bg-line transition-opacity duration-500"
+            className="keep-motion absolute h-2 animate-stream-in rounded-full bg-line transition-opacity duration-500"
             style={{
               top: l.y - 3,
               left: l.x,
@@ -177,12 +177,12 @@ export function SummariseButton({ summary }: { summary: AiSummaryMutation }) {
       type="button"
       onClick={() => summary.mutate()}
       disabled={summary.isPending}
-      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white shadow-cta hover:opacity-90 disabled:opacity-60"
+      className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-primary px-4 text-[12px] font-medium text-white shadow-cta hover:opacity-90 disabled:opacity-60"
     >
       {has ? (
-        <RefreshCw aria-hidden className="size-3.5" />
+        <RefreshCw aria-hidden className="size-4" />
       ) : (
-        <Sparkles aria-hidden className="size-3.5" />
+        <Sparkles aria-hidden className="size-4" />
       )}
       {summary.isPending ? 'Summarising…' : has ? 'Refresh summary' : 'Summarise with AI'}
     </button>
@@ -296,12 +296,12 @@ function SummaryResult({ s }: { s: WorkItemAiSummary }) {
   const n = s.timeline.length;
   const split = s.split && s.split.ux + s.split.others > 0 ? s.split : null;
   return (
-    <div className="animate-stream-in space-y-2.5">
+    <div className="animate-stream-in space-y-3">
       {/* Where it stands */}
       <div className="rounded-xl border border-line bg-card">
         <div className="flex items-center gap-2 border-b border-line px-4 py-3">
           <ChartPie aria-hidden className="size-4 text-ink-soft" />
-          <p className="flex-1 text-[15px] font-medium text-ink">Where it stands</p>
+          <p className="flex-1 text-[16px] font-medium text-ink">Where it stands</p>
           {n > 0 ? (
             <button
               type="button"
@@ -315,7 +315,7 @@ function SummaryResult({ s }: { s: WorkItemAiSummary }) {
         </div>
         <div className="flex flex-wrap items-end justify-between gap-4 px-4 py-4">
           <div className="min-w-0 flex-1 basis-64">
-            <p className="text-[17px] leading-snug font-semibold text-ink">{s.status}</p>
+            <p className="text-[16px] leading-snug font-semibold text-ink">{s.status}</p>
             {split ? (
               <p className="mt-2 text-sm text-muted-foreground">
                 <span className="font-medium text-primary">{plural(split.ux, 'day')}</span> UX
@@ -327,7 +327,7 @@ function SummaryResult({ s }: { s: WorkItemAiSummary }) {
             {s.delayOwner !== 'Unclear' ? (
               <span
                 className={clsx(
-                  'mt-3 inline-block rounded-md px-2 py-0.5 text-xs font-semibold',
+                  'mt-3 inline-block rounded-md px-2 py-1 text-xs font-semibold',
                   OWNER_TONE[s.delayOwner],
                 )}
               >
@@ -348,7 +348,7 @@ function SummaryResult({ s }: { s: WorkItemAiSummary }) {
                 >
                   {Number.isNaN(Date.parse(d.date)) ? d.date : formatShortDate(d.date)}
                 </span>
-                <ul className="min-w-0 flex-1 space-y-1.5 border-l border-line">
+                <ul className="min-w-0 flex-1 space-y-2 border-l border-line">
                   {d.events.map((e) => (
                     <li
                       key={e.i}
@@ -377,7 +377,7 @@ function SummaryResult({ s }: { s: WorkItemAiSummary }) {
         <div className="rounded-xl border border-line bg-card px-4 py-3">
           {s.waitingOn ? (
             <p className="flex items-start gap-2 text-sm text-ink">
-              <Hourglass aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <Hourglass aria-hidden className="mt-1 size-4 shrink-0 text-amber-600" />
               <span>
                 <span className="font-semibold">
                   Waiting on {s.waitingOn.party}
@@ -392,7 +392,7 @@ function SummaryResult({ s }: { s: WorkItemAiSummary }) {
               <p className={clsx('text-xs text-muted-foreground', s.waitingOn && 'mt-3')}>
                 Next step
               </p>
-              <p className="mt-1 text-[15px] text-ink">{s.nextStep}</p>
+              <p className="mt-1 text-[16px] text-ink">{s.nextStep}</p>
             </>
           ) : null}
         </div>

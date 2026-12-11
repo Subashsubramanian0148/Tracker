@@ -67,7 +67,7 @@ export function PageHeader({
                     end={t.end}
                     className={({ isActive }) =>
                       clsx(
-                        'inline-flex items-center gap-1.5 border-b-2 px-3 pt-1 pb-3 font-display text-sm font-medium whitespace-nowrap transition-colors',
+                        'inline-flex items-center gap-2 border-b-2 px-3 pt-1 pb-3 font-display text-sm font-medium whitespace-nowrap transition-colors',
                         isActive || inSection(t)
                           ? 'border-ink text-ink'
                           : 'border-transparent text-muted-foreground hover:text-ink',
@@ -98,7 +98,7 @@ export function PageHeader({
 
 export function DarkPill({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
   return (
-    <span className="dark-sheen inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 font-display text-xs font-medium text-white shadow-soft ring-1 ring-white/10 ring-inset">
+    <span className="dark-sheen inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1 font-display text-xs font-medium text-white shadow-soft ring-1 ring-white/10 ring-inset">
       {icon}
       {children}
     </span>

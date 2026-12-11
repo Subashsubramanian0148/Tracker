@@ -61,7 +61,7 @@ export function DatePicker({
           onClick={() => onChange('')}
           className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          <X aria-hidden className="size-3.5" />
+          <X aria-hidden className="size-4" />
         </button>
       ) : null}
     </div>

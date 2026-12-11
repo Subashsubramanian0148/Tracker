@@ -33,7 +33,7 @@ interface SidebarProps {
 }
 
 const ITEM =
-  'flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] transition-colors';
+  'flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-[16px] transition-colors';
 // Active page lifts off the tinted panel as a white tile.
 const ITEM_ACTIVE = 'bg-surface font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)]';
 const ITEM_IDLE = 'text-ink-soft hover:bg-surface/60 hover:text-ink';
@@ -57,7 +57,7 @@ export function Sidebar({
     <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-sidebar">
       <div
         className={clsx(
-          'flex h-16 shrink-0 items-center gap-2.5',
+          'flex h-16 shrink-0 items-center gap-3',
           collapsed ? 'justify-center' : 'pr-3 pl-5',
         )}
       >
@@ -84,7 +84,7 @@ export function Sidebar({
         aria-label="Main"
         className={clsx('min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-3' : 'px-3')}
       >
-        <ul className="space-y-0.5">
+        <ul className="space-y-1">
           {mode === 'tasks' ? (
             <>
               <SideLink
@@ -127,11 +127,11 @@ export function Sidebar({
                   Projects
                   <ChevronRight
                     aria-hidden
-                    className={clsx('size-3.5 transition-transform', projectsOpen && 'rotate-90')}
+                    className={clsx('size-4 transition-transform', projectsOpen && 'rotate-90')}
                   />
                 </button>
                 {projectsOpen ? (
-                  <ul className="space-y-0.5">
+                  <ul className="space-y-1">
                     {me.projects.map((p) => {
                       const isActive = p.id === activeProjectId;
                       const open = expanded[p.id] ?? isActive;
@@ -275,10 +275,7 @@ function ProjectGroup({
       </button>
       {open ? (
         // Pages hang off a thin guide line under the folder icon.
-        <ul
-          id={listId}
-          className="mt-0.5 mb-1 ml-[21px] space-y-0.5 border-l border-line-strong pl-2.5"
-        >
+        <ul id={listId} className="mt-1 mb-1 ml-[21px] space-y-1 border-l border-line-strong pl-3">
           {visible.map((c) => (
             <li key={c.to}>
               <NavLink
@@ -362,7 +359,7 @@ function UserRow({ collapsed }: { collapsed: boolean }) {
           className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-surface/60"
         >
           <Avatar name={user.displayName} seed={user.id} size="md" />
-          <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
+          <span className="min-w-0 flex-1 truncate text-[16px] font-medium">
             {user.displayName}
           </span>
           <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />

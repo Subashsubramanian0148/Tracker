@@ -97,7 +97,7 @@ export function WelcomePage() {
         </p>
 
         <section className="mt-8 overflow-hidden rounded-2xl border border-line bg-surface text-left shadow-soft">
-          <header className="flex items-center justify-between bg-sidebar px-4 py-2.5 text-sm">
+          <header className="flex items-center justify-between bg-sidebar px-4 py-3 text-sm">
             <h2 className="font-medium text-ink">Getting started</h2>
             <span className="text-ink-soft tabular-nums">
               {done.length} / {steps.length} done
@@ -108,13 +108,13 @@ export function WelcomePage() {
               const isDone = done.includes(s.key);
               const isCurrent = s.key === current;
               const cls = clsx(
-                'inline-flex h-8 shrink-0 items-center justify-center rounded-lg px-3.5 text-[13px] font-medium transition-colors',
+                'inline-flex h-8 shrink-0 items-center justify-center rounded-lg px-4 text-[12px] font-medium transition-colors',
                 isCurrent
                   ? 'bg-primary text-primary-foreground hover:opacity-90'
                   : 'border border-line text-ink-soft hover:bg-sidebar',
               );
               return (
-                <li key={s.key} className="flex items-center gap-3.5 px-4 py-3.5">
+                <li key={s.key} className="flex items-center gap-4 px-4 py-4">
                   <span
                     className={clsx(
                       'flex size-9 shrink-0 items-center justify-center rounded-lg border',
@@ -138,7 +138,7 @@ export function WelcomePage() {
                     >
                       {s.title}
                     </span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                    <span className="mt-1 block text-xs text-muted-foreground">
                       {s.description}
                     </span>
                   </span>

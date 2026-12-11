@@ -5,7 +5,12 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { TeamAiSummary, WorkItemAiSummary, WorkItemDetail } from '@ado-metrics/shared';
+import type {
+  TeamAiSummary,
+  WhyStuckSuggestion,
+  WorkItemAiSummary,
+  WorkItemDetail,
+} from '@ado-metrics/shared';
 import { z } from 'zod';
 import { AdoClient } from '../ado/ado.client';
 import { htmlToPlain } from '../ado/fields';
@@ -102,6 +107,26 @@ Reply with JSON only:
 - status: 1-2 sentences saying where it stands and, if waiting, for how many days.
 - nextStep: the single next action and who should take it.`;
 
+const whyShape = z.object({
+  category: z.string().nullable().catch(null),
+  comment: z.string().catch(''),
+  confidence: z.enum(['high', 'medium', 'low']).catch('low'),
+  evidence: z.string().catch(''),
+});
+
+const WHY_SYSTEM = `You find why an Azure DevOps work item has had no update for days, for a UX team lead.
+Use only the facts given; never guess beyond them. Each activity line is tagged [UX] or [OTHER].
+Pick the single best matching CATEGORY from the list given, by its exact name, or null if
+nothing in the facts supports any of them.
+Reply with JSON only:
+{"category": string | null, "comment": string, "confidence": "high" | "medium" | "low", "evidence": string}
+- comment: 1-2 plain sentences, at least 15 characters, saying who or what the work waits on
+  and since when, e.g. "Subash shared the Figma on 3 Nov and asked the BA to review; no reply since."
+  Write dates like "3 Nov". No blame.
+- evidence: the one fact it rests on, e.g. a short quote of the last comment with its author and date.
+- confidence: high when a comment or state says it directly; medium when it follows from the
+  last hand-off; low when there is little to go on (then category may be null).`;
+
 function clip(text: string | null | undefined, max = MAX_TEXT): string {
   if (!text) return '';
   return text.length > max ? `${text.slice(0, max)}…` : text;
@@ -115,6 +140,7 @@ function clip(text: string | null | undefined, max = MAX_TEXT): string {
 export class SummaryService {
   private readonly logger = new Logger(SummaryService.name);
   private readonly cache = new Map<number, { key: string; summary: WorkItemAiSummary }>();
+  private readonly whyCache = new Map<number, { key: string; suggestion: WhyStuckSuggestion }>();
   private teamCache: { key: string; summary: TeamAiSummary } | null = null;
 
   constructor(
@@ -182,6 +208,68 @@ export class SummaryService {
     };
     this.cache.set(id, { key, summary });
     return summary;
+  }
+
+  /** AI guess at why an item is stuck, matched to the team's delay categories. Nothing is saved. */
+  async whyStuck(projectId: string, id: number, user: SessionUser): Promise<WhyStuckSuggestion> {
+    if (!this.config.GROQ_API_KEY)
+      throw new ServiceUnavailableException('AI is not set up (no GROQ_API_KEY).');
+    const item = await this.items.detail(projectId, id, user);
+    if (!item) throw new NotFoundException('Work item not found');
+    const key = `${item.changedDate}|${item.comments.length}|${new Date().toISOString().slice(0, 10)}`;
+    const cached = this.whyCache.get(id);
+    if (cached?.key === key) return cached.suggestion;
+
+    const categories = await this.prisma.delayCategory.findMany({
+      where: { active: true },
+      orderBy: { name: 'asc' },
+    });
+    const list = categories
+      .map((c) => `- ${c.name}${c.description ? `: ${c.description}` : ''}`)
+      .join('\n');
+    const prompt = `CATEGORIES:\n${list}\n\n${await this.buildPrompt(projectId, item)}`;
+    const res = await fetch(GROQ_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.config.GROQ_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: this.config.GROQ_MODEL,
+        temperature: 0.1,
+        max_tokens: 3000,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: WHY_SYSTEM },
+          { role: 'user', content: prompt },
+        ],
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 300);
+      this.logger.warn({ status: res.status, id, detail }, 'Groq why-stuck failed');
+      throw new ServiceUnavailableException('The AI did not respond. Try again shortly.');
+    }
+    const content = groqResponse.parse(await res.json()).choices[0]!.message.content;
+    let parsed: z.infer<typeof whyShape>;
+    try {
+      parsed = whyShape.parse(JSON.parse(content));
+    } catch {
+      throw new ServiceUnavailableException('The AI answer came back in an unexpected form.');
+    }
+    const match = categories.find(
+      (c) => c.name.toLowerCase() === (parsed.category ?? '').trim().toLowerCase(),
+    );
+    const suggestion: WhyStuckSuggestion = {
+      categoryId: match?.id ?? null,
+      category: match?.name ?? null,
+      comment: parsed.comment.trim(),
+      confidence: match ? parsed.confidence : 'low',
+      evidence: parsed.evidence.trim(),
+    };
+    this.whyCache.set(id, { key, suggestion });
+    return suggestion;
   }
 
   /** Short AI summary of the team's work, from facts the Overview page already shows. */

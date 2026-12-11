@@ -48,7 +48,7 @@ export function Select({
 }: SelectProps) {
   const selectId = id ?? `sel-${label.replace(/\W+/g, '-').toLowerCase()}`;
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
+    <div className={cn('flex flex-col gap-2', className)}>
       <Label
         htmlFor={selectId}
         className={cn('text-xs text-muted-foreground', hideLabel && 'sr-only')}

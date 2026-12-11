@@ -5,8 +5,8 @@ import { Hint } from './Tooltip';
 type Size = 'xs' | 'sm' | 'md' | 'lg';
 
 const sizes: Record<Size, string> = {
-  xs: 'size-6 text-[10px]',
-  sm: 'size-7 text-[11px]',
+  xs: 'size-6 text-[12px]',
+  sm: 'size-7 text-[12px]',
   md: 'size-9 text-xs',
   lg: 'size-12 text-base',
 };

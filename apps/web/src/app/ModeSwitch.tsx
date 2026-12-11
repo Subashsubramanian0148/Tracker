@@ -36,7 +36,7 @@ export function ModeSwitch({ className }: { className?: string }) {
           aria-current={mode === current ? 'page' : undefined}
           onClick={(e) => mode === current && e.preventDefault()}
           className={clsx(
-            'inline-flex h-8 items-center gap-1.5 rounded-full px-4 font-display text-[13px] font-medium transition-colors',
+            'inline-flex h-8 items-center gap-2 rounded-full px-4 font-display text-[12px] font-medium transition-colors',
             mode === current
               ? 'bg-surface text-ink shadow-soft'
               : 'text-muted-foreground hover:text-ink',

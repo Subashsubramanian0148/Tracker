@@ -8,8 +8,10 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   dismissDelayBody,
   teamSummaryBody,
@@ -19,6 +21,7 @@ import {
   type DismissDelayBody,
   workItemListQuery,
   type Paged,
+  type WhyStuckSuggestion,
   type WorkItemAiSummary,
   type WorkItemDetail,
   type WorkItemListQuery,
@@ -63,6 +66,17 @@ export class WorkItemsController {
     return this.summaries.summarise(projectId, id, user);
   }
 
+  /** AI guess at why a delayed item is stuck. Saves nothing; a person confirms it as a delay reason. */
+  @Post(':id/why-stuck')
+  @HttpCode(200)
+  whyStuck(
+    @Param('projectId') projectId: string,
+    @Param('id', new ZodPipe(workItemId)) id: number,
+    @CurrentUser() user: SessionUser,
+  ): Promise<WhyStuckSuggestion> {
+    return this.summaries.whyStuck(projectId, id, user);
+  }
+
   @Get('feature-owners')
   featureOwners(@Param('projectId') projectId: string) {
     return this.items.featureOwners(projectId);
@@ -75,6 +89,16 @@ export class WorkItemsController {
     @CurrentUser() user: SessionUser,
   ): Promise<Paged<WorkItemSummary>> {
     return this.items.list(projectId, q, user);
+  }
+
+  /** Redirects to the work item in Azure DevOps, so lists can link out without its URL. */
+  @Get(':id/open')
+  async open(
+    @Param('projectId') projectId: string,
+    @Param('id', new ZodPipe(workItemId)) id: number,
+    @Res() res: Response,
+  ): Promise<void> {
+    res.redirect(302, await this.items.adoUrl(projectId, id));
   }
 
   @Get(':id')

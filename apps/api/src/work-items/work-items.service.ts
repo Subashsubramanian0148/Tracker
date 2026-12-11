@@ -41,6 +41,14 @@ const CURRENT_REASON_COUNT = {
   _count: { select: { delayReasons: { where: { supersededAt: null } } } },
 } as const;
 
+/**
+ * The business analysts. Anyone can create a story (UX engineers often do), so the creator is
+ * only the BA when they are on this list. Matched on the start of the display name.
+ */
+const BA_NAMES = ['dhikshitha', 'swarubini'];
+const isBa = (name: string | null | undefined) =>
+  !!name && BA_NAMES.some((n) => name.toLowerCase().startsWith(n));
+
 @Injectable()
 export class WorkItemsService {
   constructor(
@@ -49,6 +57,15 @@ export class WorkItemsService {
     private readonly ado: AdoClient,
     private readonly processor: WorkItemProcessor,
   ) {}
+
+  /** The work item's page in Azure DevOps. */
+  async adoUrl(projectId: string, id: number): Promise<string> {
+    const project = await this.prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      select: { name: true },
+    });
+    return this.ado.workItemUrl(project.name, id);
+  }
 
   private featureOwnersCache = new Map<string, { at: number; data: FeatureOwners }>();
 
@@ -181,10 +198,52 @@ export class WorkItemsService {
     });
 
     const vis = await this.scope.personVisibility(user, projectId);
+    // Creator and first assignment come from the revision history.
+    const revs = await this.prisma.workItemRevision.findMany({
+      where: { workItemId: id, projectId },
+      orderBy: { rev: 'asc' },
+      select: { rev: true, changedDate: true, changedById: true, fields: true },
+    });
+    // Reached the UX team: the first revision already in the item's (team) area path.
+    const reachedUx = revs.find(
+      (r) => (r.fields as { areaPath?: string | null } | null)?.areaPath === item.areaPath,
+    );
+    const parent = item.parentId
+      ? await this.prisma.workItem.findFirst({
+          where: { id: item.parentId, projectId, isDeleted: false },
+          select: { id: true, title: true, type: true },
+        })
+      : null;
+    const parentFirst = parent
+      ? await this.prisma.workItemRevision.findFirst({
+          where: { workItemId: parent.id, projectId },
+          orderBy: { rev: 'asc' },
+          select: { changedById: true },
+        })
+      : null;
+    // Creators of the item and of up to four items above it, nearest first.
+    const creatorIds: (string | null)[] = [revs[0]?.changedById ?? null];
+    for (let pid = item.parentId, depth = 0; pid && depth < 4; depth++) {
+      const up = await this.prisma.workItem.findFirst({
+        where: { id: pid, projectId, isDeleted: false },
+        select: { parentId: true },
+      });
+      if (!up) break;
+      const first = await this.prisma.workItemRevision.findFirst({
+        where: { workItemId: pid, projectId },
+        orderBy: { rev: 'asc' },
+        select: { changedById: true },
+      });
+      creatorIds.push(first?.changedById ?? null);
+      pid = up.parentId;
+    }
     const people = await this.scope.peopleById([
       item.assignedToId,
       ...item.changes.map((c) => c.changedById),
+      ...creatorIds,
     ]);
+    const personOf = (pid: string | null | undefined) =>
+      this.scope.personRef(pid ? people.get(pid) : null, vis);
     const [summary] = await this.summaries(projectId, [item], user, vis);
     const iterations = await this.prisma.iteration.findMany({
       where: { projectId, startDate: { not: null }, finishDate: { not: null } },
@@ -279,6 +338,11 @@ export class WorkItemsService {
         url: a.url,
         sizeBytes: a.sizeBytes,
       })),
+      createdBy: personOf(revs[0]?.changedById),
+      story: parent ? { ...parent, createdBy: personOf(parentFirst?.changedById) } : null,
+      // The nearest creator up the chain who is a known BA; none if no BA wrote any of it.
+      ba: personOf(creatorIds.find((pid) => pid && isBa(people.get(pid)?.displayName))),
+      reachedUxAt: (reachedUx ?? revs[0])?.changedDate.toISOString() ?? null,
     };
   }
 

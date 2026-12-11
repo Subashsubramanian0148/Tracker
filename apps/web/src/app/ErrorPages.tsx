@@ -88,7 +88,7 @@ export function RouteError() {
       {traceId ? (
         <p className="mt-3 text-xs text-muted-foreground">
           Trace ID:{' '}
-          <code className="rounded bg-pill px-1.5 py-0.5 font-mono select-all">{traceId}</code>
+          <code className="rounded bg-pill px-2 py-1 font-mono select-all">{traceId}</code>
         </p>
       ) : null}
     </StatusPage>

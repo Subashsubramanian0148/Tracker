@@ -53,7 +53,7 @@ export function ErrorState({ error, title, onRetry, className, compact }: ErrorS
       {api?.traceId ? (
         <p className="mt-3 text-xs text-muted-foreground">
           Trace ID:{' '}
-          <code className="rounded bg-pill px-1.5 py-0.5 font-mono text-ink-soft select-all">
+          <code className="rounded bg-pill px-2 py-1 font-mono text-ink-soft select-all">
             {api.traceId}
           </code>
         </p>
@@ -64,7 +64,7 @@ export function ErrorState({ error, title, onRetry, className, compact }: ErrorS
           size="sm"
           variant="outline"
           onClick={onRetry}
-          icon={<RefreshCw aria-hidden className="size-3.5" />}
+          icon={<RefreshCw aria-hidden className="size-4" />}
         >
           Try again
         </Button>

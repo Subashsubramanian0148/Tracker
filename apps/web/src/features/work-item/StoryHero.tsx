@@ -156,7 +156,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
         {label}
       </dt>
-      <dd className="mt-1.5 text-[15px] font-medium text-ink tabular-nums">{children}</dd>
+      <dd className="mt-2 text-[16px] font-medium text-ink tabular-nums">{children}</dd>
     </div>
   );
 }
@@ -176,7 +176,7 @@ function DaysVsEstimate({ days, estimate }: { days: number; estimate: number }) 
   return (
     <>
       {plural(days, 'day')}
-      <span className="mt-2 block h-1.5 max-w-48 overflow-hidden rounded-full bg-sidebar">
+      <span className="mt-2 block h-2 max-w-48 overflow-hidden rounded-full bg-sidebar">
         <span
           className={clsx('block h-full rounded-full', over > 0 ? 'bg-danger' : 'bg-emerald-500')}
           style={{ width: `${pct}%` }}
@@ -200,11 +200,11 @@ function Health({ late, attention }: { late: boolean; attention: string[] }) {
       href="#needs-attention"
       title={attention.join(' · ')}
       className={clsx(
-        'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-semibold hover:underline',
+        'inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-semibold hover:underline',
         late ? 'bg-danger/10 text-danger' : 'bg-amber-50 text-amber-700',
       )}
     >
-      <CircleAlert aria-hidden className="size-3.5" />
+      <CircleAlert aria-hidden className="size-4" />
       {late ? 'Late' : `${n} ${n === 1 ? 'thing' : 'things'} to fix`}
     </a>
   );

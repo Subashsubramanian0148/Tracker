@@ -88,7 +88,7 @@ function TaskDetail({
               options={STATUS_OPTIONS}
             />
           ) : (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <span className="text-xs text-muted-foreground">Status</span>
               <span className="text-sm font-medium">{STATUS_LABEL[task.status]}</span>
             </div>
@@ -109,7 +109,7 @@ function TaskDetail({
           <Fact label="Due">
             {task.dueDate ? (
               <span className={task.late ? 'font-medium text-danger' : undefined}>
-                <CalendarDays aria-hidden className="mr-1 inline size-3.5" />
+                <CalendarDays aria-hidden className="mr-1 inline size-4" />
                 {formatShortDate(task.dueDate)}
                 {task.late ? (done ? ' · late' : ' · overdue') : ''}
               </span>
@@ -118,7 +118,7 @@ function TaskDetail({
             )}
           </Fact>
           <Fact label="Hours">
-            <Clock aria-hidden className="mr-1 inline size-3.5" />
+            <Clock aria-hidden className="mr-1 inline size-4" />
             {formatHours(task.spentHours)}
             {task.estimateHours != null ? ` of ${formatHours(task.estimateHours)}` : ''}
           </Fact>
@@ -129,7 +129,7 @@ function TaskDetail({
                   to={`/projects/${encodeURIComponent(projectId)}/work-items/${task.workItemId}`}
                   className="text-primary hover:underline"
                 >
-                  <Link2 aria-hidden className="mr-1 inline size-3.5" />#{task.workItemId}
+                  <Link2 aria-hidden className="mr-1 inline size-4" />#{task.workItemId}
                 </Link>
               ) : (
                 `#${task.workItemId}`
@@ -178,7 +178,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   return (
     <div>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 text-ink">{children}</dd>
+      <dd className="mt-1 text-ink">{children}</dd>
     </div>
   );
 }

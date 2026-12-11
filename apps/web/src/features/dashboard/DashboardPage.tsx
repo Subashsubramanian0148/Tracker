@@ -62,7 +62,7 @@ export function DashboardPage() {
         <div className="flex flex-col gap-8">
           <header>
             <p className="text-sm text-ink-soft">{today}</p>
-            <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-ink sm:text-[34px]">
+            <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-ink sm:text-3xl">
               {greeting(now)}, {first}
             </h1>
             <p className="mt-2 text-sm text-ink-soft">Here's where your teams stand right now.</p>
@@ -154,14 +154,14 @@ function ProjectCard({ project: p, now }: { project: ProjectSummary; now: number
           </div>
           <span
             className={clsx(
-              'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium',
+              'inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium',
               healthy ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-soft text-amber-ink',
             )}
           >
             {healthy ? (
-              <CircleCheck aria-hidden className="size-3.5" />
+              <CircleCheck aria-hidden className="size-4" />
             ) : (
-              <TriangleAlert aria-hidden className="size-3.5" />
+              <TriangleAlert aria-hidden className="size-4" />
             )}
             {healthy ? 'On track' : 'Needs a look'}
           </span>
@@ -188,13 +188,13 @@ function ProjectCard({ project: p, now }: { project: ProjectSummary; now: number
         </div>
 
         <div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-sidebar">
+          <div className="h-2 overflow-hidden rounded-full bg-sidebar">
             <div
               className="h-full rounded-full bg-primary"
               style={{ width: `${Math.min(100, Math.round(share * 100))}%` }}
             />
           </div>
-          <p className="mt-1.5 text-xs text-muted-foreground">
+          <p className="mt-2 text-xs text-muted-foreground">
             {Math.round(share * 100)}% of stories are late
           </p>
         </div>

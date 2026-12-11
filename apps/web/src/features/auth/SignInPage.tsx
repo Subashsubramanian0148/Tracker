@@ -37,7 +37,7 @@ const FACTS: { icon: LucideIcon; text: string }[] = [
 
 const STAGES = ['To do', 'In progress', 'Review', 'Handed over'] as const;
 /** Stage colours, like a traffic light: grey, then red, amber and green. */
-const STAGE_COLORS = ['#9CA3AF', '#DC2626', '#EAB308', '#16A34A'] as const;
+const STAGE_COLORS = ['#9CA3AF', 'var(--color-danger)', '#EAB308', '#16A34A'] as const;
 
 type NoticeKind = 'start' | 'rework' | 'done';
 const NOTICE: Record<NoticeKind, { icon: LucideIcon; tone: string; label: string }> = {
@@ -178,7 +178,7 @@ function StageLine({ stage }: { stage: number }) {
                 style={{ borderColor: reached ? color : '#DCE3EE' }}
               >
                 {reached && !current && (
-                  <span className="size-1.5 rounded-full" style={{ backgroundColor: color }} />
+                  <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
                 )}
                 {current && (
                   <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
@@ -188,7 +188,7 @@ function StageLine({ stage }: { stage: number }) {
           );
         })}
       </div>
-      <div className="relative mt-1 h-4 text-[9px]">
+      <div className="relative mt-1 h-4 text-[12px]">
         {STAGES.map((name, i) => (
           <span
             key={name}
@@ -246,21 +246,21 @@ function DashboardMock() {
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-ink">{info?.project ?? 'CORE 2.0'}</p>
-            <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
+            <p className="text-[12px] tracking-wide text-muted-foreground uppercase">
               {[info?.team ?? 'UX Team', info?.sprint].filter(Boolean).join(' · ')}
             </p>
           </div>
-          <span className="flex items-center gap-1.5 rounded-full bg-[#E6EFFD] px-2 py-0.5 text-[10px] font-medium text-[#2563EB]">
-            <span className="relative flex size-1.5">
+          <span className="flex items-center gap-2 rounded-full bg-[#E6EFFD] px-2 py-1 text-[12px] font-medium text-[#2563EB]">
+            <span className="relative flex size-2">
               <span className="absolute inset-0 animate-ping rounded-full bg-[#2563EB] opacity-60" />
-              <span className="relative size-1.5 rounded-full bg-[#2563EB]" />
+              <span className="relative size-2 rounded-full bg-[#2563EB]" />
             </span>
             Live
           </span>
         </div>
 
         <div className="mt-5 rounded-xl border border-[#EEF2F8] p-4">
-          <div className="flex items-center justify-between text-[10px] tracking-wide uppercase">
+          <div className="flex items-center justify-between text-[12px] tracking-wide uppercase">
             <span className="text-muted-foreground">Now moving</span>
             <span className="text-muted-foreground">
               <LiveNumber value={frame.open} goodWhenUp={false} /> open
@@ -280,13 +280,13 @@ function DashboardMock() {
             <p className="font-number text-lg">
               <LiveNumber value={frame.delivered} />
             </p>
-            <p className="text-[10px] text-muted-foreground">Delivered</p>
+            <p className="text-[12px] text-muted-foreground">Delivered</p>
           </div>
           <div className="rounded-xl border border-[#EEF2F8] p-3">
             <p className="font-number text-lg">
               <LiveNumber value={frame.onTime} suffix="%" />
             </p>
-            <p className="text-[10px] text-muted-foreground">On time</p>
+            <p className="text-[12px] text-muted-foreground">On time</p>
           </div>
         </div>
       </div>
@@ -300,14 +300,14 @@ function Notice({ kind, text }: { kind: NoticeKind; text: string }) {
   const style = NOTICE[kind];
   const Icon = style.icon;
   return (
-    <div className="absolute -top-12 -right-8 flex max-w-72 animate-slide-up items-center gap-2.5 rounded-xl border border-[#E3ECFB] bg-white px-3 py-2 shadow-lg">
+    <div className="absolute -top-12 -right-8 flex max-w-72 animate-slide-up items-center gap-3 rounded-xl border border-[#E3ECFB] bg-white px-3 py-2 shadow-lg">
       <span
         className={`flex size-7 shrink-0 items-center justify-center rounded-full ${style.tone} ${kind === 'rework' ? 'animate-[ring_0.9s_ease-in-out_2]' : ''}`}
       >
-        <Icon className="size-3.5" strokeWidth={2.5} />
+        <Icon className="size-4" strokeWidth={2.5} />
       </span>
       <span className="min-w-0 leading-tight">
-        <span className="block text-[9px] text-muted-foreground">{style.label}</span>
+        <span className="block text-[12px] text-muted-foreground">{style.label}</span>
         <span className="block truncate text-xs font-semibold text-ink">{text}</span>
       </span>
     </div>
@@ -355,14 +355,14 @@ export function SignInPage() {
               />
             </a>
 
-            <div className="my-6 flex items-center gap-3 text-[11px] text-muted-foreground uppercase">
+            <div className="my-6 flex items-center gap-3 text-[12px] text-muted-foreground uppercase">
               <span className="h-px flex-1 bg-[#E3ECFB]" />
               No password needed
               <span className="h-px flex-1 bg-[#E3ECFB]" />
             </div>
 
             <p className="flex items-start gap-2 rounded-lg border border-[#E3ECFB] bg-[#F5F8FE] px-4 py-3 text-left text-xs leading-relaxed text-ink-soft">
-              <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0" style={{ color: BLUE }} />
+              <ShieldCheck aria-hidden className="mt-1 size-4 shrink-0" style={{ color: BLUE }} />
               Only @cspl.com work accounts can sign in. Guest and personal accounts are turned away.
             </p>
           </div>
@@ -390,13 +390,13 @@ export function SignInPage() {
           <div className="mt-16 w-full">
             <DashboardMock />
           </div>
-          <ul className="mt-14 flex flex-wrap justify-center gap-2 text-[11px] text-ink-soft">
+          <ul className="mt-14 flex flex-wrap justify-center gap-2 text-[12px] text-ink-soft">
             {FACTS.map(({ icon: Icon, text }) => (
               <li
                 key={text}
-                className="flex items-center gap-1.5 rounded-full border border-white/70 bg-white/60 px-3 py-1.5 backdrop-blur"
+                className="flex items-center gap-2 rounded-full border border-white/70 bg-white/60 px-3 py-2 backdrop-blur"
               >
-                <Icon aria-hidden className="size-3.5" style={{ color: BLUE }} />
+                <Icon aria-hidden className="size-4" style={{ color: BLUE }} />
                 {text}
               </li>
             ))}

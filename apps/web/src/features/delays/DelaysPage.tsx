@@ -138,7 +138,7 @@ function DelayRow({ item, projectId }: { item: DelayedItem; projectId: string })
     <article className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-md bg-pill px-2 py-0.5 font-display text-xs font-semibold tabular-nums">
+          <span className="rounded-md bg-pill px-2 py-1 font-display text-xs font-semibold tabular-nums">
             {typeShortCode(wi.type)} · {wi.id}
           </span>
           {item.flags.map((f) => (
@@ -147,13 +147,13 @@ function DelayRow({ item, projectId }: { item: DelayedItem; projectId: string })
             </Badge>
           ))}
         </div>
-        <h3 className="mt-2 font-display text-[15px] font-semibold">
+        <h3 className="mt-2 font-display text-[16px] font-semibold">
           <Link to={href} className="hover:underline">
             {wi.title}
           </Link>
         </h3>
-        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
+        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
+          <span className="inline-flex items-center gap-2">
             <Avatar name={wi.assignedTo?.displayName} seed={wi.assignedTo?.id} size="xs" />
             {wi.assignedTo?.displayName ?? 'Unassigned'}
           </span>
@@ -164,7 +164,7 @@ function DelayRow({ item, projectId }: { item: DelayedItem; projectId: string })
           <span>Flagged {formatShortDate(item.detectedAt)}</span>
         </p>
         {item.latestReason ? (
-          <div className="mt-3 rounded-xl bg-sidebar px-3 py-2.5 text-sm">
+          <div className="mt-3 rounded-xl bg-sidebar px-3 py-3 text-sm">
             <p className="flex flex-wrap items-center gap-2">
               <Badge tone="success">{item.latestReason.category.name}</Badge>
               <span className="text-xs text-muted-foreground">
@@ -172,7 +172,7 @@ function DelayRow({ item, projectId }: { item: DelayedItem; projectId: string })
                 {formatShortDate(item.latestReason.createdAt)}
               </span>
             </p>
-            <p className="mt-1.5 line-clamp-2 break-words whitespace-pre-wrap text-ink-soft">
+            <p className="mt-2 line-clamp-2 break-words whitespace-pre-wrap text-ink-soft">
               {item.latestReason.comment}
             </p>
           </div>
@@ -184,7 +184,7 @@ function DelayRow({ item, projectId }: { item: DelayedItem; projectId: string })
             to={`${href}#delay-reason`}
             variant={item.latestReason ? 'outline' : 'primary'}
             size="sm"
-            icon={<Plus aria-hidden className="size-3.5" />}
+            icon={<Plus aria-hidden className="size-4" />}
           >
             {item.latestReason ? 'Update reason' : 'Add reason'}
             <span className="sr-only"> for {wi.title}</span>
@@ -272,7 +272,7 @@ function PickWorkItemDialog({
                   onClick={() => go(d.workItem.id)}
                   className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-sidebar"
                 >
-                  <span className="rounded-md bg-pill px-1.5 py-0.5 text-xs font-semibold tabular-nums">
+                  <span className="rounded-md bg-pill px-2 py-1 text-xs font-semibold tabular-nums">
                     {d.workItem.id}
                   </span>
                   <span className="truncate">{d.workItem.title}</span>

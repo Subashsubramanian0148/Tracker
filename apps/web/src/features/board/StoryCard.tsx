@@ -84,14 +84,14 @@ export function StoryCard({ item, projectId, now }: StoryCardProps) {
           {typeShortCode(item.type)} · {item.id}
         </span>
         {isReopened(item) ? (
-          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+          <span className="inline-flex items-center gap-2 font-medium text-ink">
             <span className="grid size-4 place-items-center rounded-full bg-ink-soft">
-              <RotateCcw aria-hidden className="size-2.5 text-white" strokeWidth={3} />
+              <RotateCcw aria-hidden className="size-3 text-white" strokeWidth={3} />
             </span>
             Reopened
           </span>
         ) : item.isDelayed ? (
-          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+          <span className="inline-flex items-center gap-2 font-medium text-ink">
             <CircleX aria-hidden className="size-4 fill-danger text-white" strokeWidth={2.5} />
             Delayed
           </span>
@@ -100,7 +100,7 @@ export function StoryCard({ item, projectId, now }: StoryCardProps) {
 
       <h3
         title={item.title}
-        className="line-clamp-2 text-[15px] leading-snug font-semibold text-ink"
+        className="line-clamp-2 text-[16px] leading-snug font-semibold text-ink"
       >
         {item.title}
       </h3>

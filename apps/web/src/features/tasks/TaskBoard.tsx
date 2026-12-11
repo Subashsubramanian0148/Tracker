@@ -54,11 +54,11 @@ export function TaskBoard({
             <section
               key={status}
               aria-labelledby={`col-${status}`}
-              className="flex min-h-40 flex-col rounded-2xl bg-pill p-2.5"
+              className="flex min-h-40 flex-col rounded-2xl bg-pill p-3"
             >
               <h4
                 id={`col-${status}`}
-                className="mb-2.5 flex items-center gap-2 px-1 font-display text-[13px] font-semibold text-ink"
+                className="mb-3 flex items-center gap-2 px-1 font-display text-[12px] font-semibold text-ink"
               >
                 <span aria-hidden className={clsx('size-2 rounded-full', COLUMN_ACCENT[status])} />
                 {STATUS_LABEL[status]}
@@ -108,7 +108,7 @@ function BoardCard({
 }) {
   const done = task.status === 'completed';
   const title = (
-    <span className="line-clamp-2 font-display text-[13px] leading-snug font-semibold text-ink">
+    <span className="line-clamp-2 font-display text-[12px] leading-snug font-semibold text-ink">
       {task.title}
     </span>
   );
@@ -123,12 +123,12 @@ function BoardCard({
         {title}
       </button>
       {showOwner ? (
-        <div className="mt-2 flex items-center gap-1.5 text-xs text-ink-soft">
+        <div className="mt-2 flex items-center gap-2 text-xs text-ink-soft">
           <Avatar name={task.owner.displayName} seed={task.owner.id} size="xs" />
           <span className="truncate">{task.owner.displayName}</span>
         </div>
       ) : null}
-      <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground">
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
         {task.dueDate ? (
           <span className={clsx('flex items-center gap-1', task.late && 'font-medium text-danger')}>
             <CalendarDays aria-hidden className="size-3" />
@@ -148,7 +148,7 @@ function BoardCard({
         <Select
           label={`Move ${task.title}`}
           hideLabel
-          className="mt-2.5"
+          className="mt-3"
           triggerClassName="h-8 px-2 text-[11.5px]"
           value={task.status}
           disabled={busy}

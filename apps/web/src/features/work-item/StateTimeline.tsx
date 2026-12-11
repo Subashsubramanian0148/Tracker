@@ -14,7 +14,7 @@ export function StateTimeline({ segments }: { segments: StateSegment[] }) {
   return (
     <div>
       <ol
-        className="flex h-9 w-full gap-0.5 overflow-visible"
+        className="flex h-9 w-full gap-1 overflow-visible"
         aria-label="State timeline, oldest first"
       >
         {segments.map((s, i) => {
@@ -25,7 +25,7 @@ export function StateTimeline({ segments }: { segments: StateSegment[] }) {
           return (
             <li
               key={`${s.state}-${s.enteredAt}-${i}`}
-              className="flex min-w-1.5"
+              className="flex min-w-2"
               style={{ width: `${pct}%` }}
             >
               <Tooltip

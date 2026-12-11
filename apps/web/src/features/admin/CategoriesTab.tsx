@@ -67,7 +67,7 @@ export function CategoriesTab() {
                     size="sm"
                     variant="ghost"
                     onClick={() => openFor(c)}
-                    icon={<Pencil aria-hidden className="size-3.5" />}
+                    icon={<Pencil aria-hidden className="size-4" />}
                   >
                     Edit<span className="sr-only"> {c.name}</span>
                   </Button>

@@ -72,7 +72,7 @@ export function predictDelays(
       score += w;
       reasons.push({
         w,
-        text: `Open ${Math.round(age)} days; similar tasks took about ${Math.round(usual)}`,
+        text: `Open ${Math.round(age)} days, usually ${Math.round(usual)}`,
       });
     }
 

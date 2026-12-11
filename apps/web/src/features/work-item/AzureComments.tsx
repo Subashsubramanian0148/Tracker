@@ -48,7 +48,7 @@ export function AzureComments({
                 <button
                   type="button"
                   onClick={() => onIgnore(c.id, !c.ignored)}
-                  className="rounded-md px-1.5 py-0.5 text-muted-foreground underline-offset-2 hover:text-ink hover:underline"
+                  className="rounded-md px-2 py-1 text-muted-foreground underline-offset-2 hover:text-ink hover:underline"
                 >
                   {c.ignored ? 'Count it again' : 'Not a real signal'}
                 </button>
