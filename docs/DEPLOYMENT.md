@@ -35,9 +35,9 @@ postgresql://user:password@host/db?sslmode=verify-full
 | `ALLOWED_ORIGINS` | same as `PUBLIC_BASE_URL` |
 | `DATABASE_URL` | the connection string from step 1 |
 | `SESSION_SECRET` | 64+ random characters: `openssl rand -base64 48` |
-| `AUTH_MODE` | `entra` |
-| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | the Entra ID app registration (step 3) |
-| `ALLOWED_EMAIL_DOMAINS`, `ADMIN_EMAILS` | who may sign in, and who is Admin |
+| `AUTH_MODE` | `password` (the default): username + password accounts |
+| `ADMIN_EMAILS` | the first Admin's username, e.g. `subash.s@cspl.com` |
+| `INITIAL_ADMIN_PASSWORD` | 12+ characters; used once to create that first Admin (step 3) |
 | `ADO_ORG_URL` | `https://dev.azure.com/<org>` |
 | `ADO_AUTH` | `pat` (or `client-secret` with `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`) |
 | `ADO_PAT` | read-only PAT: *Work Items: Read*, *Project and Team: Read* |
@@ -48,10 +48,22 @@ postgresql://user:password@host/db?sslmode=verify-full
 
 Leave `STATIC_DIR` and `HOST` unset on Vercel.
 
-## 3. Entra ID sign-in
+## 3. First log in and users
 
-In the Entra app registration, add the redirect URI
-`https://<your-app>.vercel.app/api/auth/callback` (**Authentication → Web**).
+1. Open the app and log in with the username from `ADMIN_EMAILS` and `INITIAL_ADMIN_PASSWORD`.
+   This creates the first Admin account, and the app asks you to set your own password at once.
+2. **Account menu → Admin → Users → Add user** for each person: username, name, work email
+   (matches their Azure DevOps work), role and a generated temporary password. Share the password
+   privately; they set their own at first log in.
+3. Once the first Admin exists, `INITIAL_ADMIN_PASSWORD` does nothing more; you can delete it.
+
+Passwords are stored as salted scrypt hashes. Five wrong passwords in a row lock an account for
+15 minutes; an Admin's **Reset password** unlocks it. Resetting a password, changing a role or
+removing a user signs that person out everywhere.
+
+Microsoft sign-in is still available: set `AUTH_MODE=entra` with `ENTRA_TENANT_ID`,
+`ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` and the redirect URI
+`https://<your-app>.vercel.app/api/auth/callback`.
 
 ## 4. Keeping data fresh
 

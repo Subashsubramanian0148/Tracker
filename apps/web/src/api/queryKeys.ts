@@ -25,6 +25,8 @@ export const qk = {
     ['project', projectId, 'delays', params ?? {}] as const,
   delaysAll: (projectId: string) => ['project', projectId, 'delays'] as const,
   delayCategories: ['delay-categories'] as const,
+  accounts: ['accounts'] as const,
+  authMode: ['auth-mode'] as const,
   syncRuns: (params?: QueryParams) => ['admin', 'sync-runs', params ?? {}] as const,
   syncRunsAll: ['admin', 'sync-runs'] as const,
   audit: (params: QueryParams) => ['admin', 'audit', params] as const,

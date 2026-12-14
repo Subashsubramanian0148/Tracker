@@ -469,3 +469,27 @@ model TaskComment {
   @@index([taskId, createdAt])
   @@map("task_comment")
 }
+
+/// Username + password sign-in (AUTH_MODE=password). Admins create accounts in Admin → Users.
+model UserAccount {
+  id                 String    @id @default(uuid()) @db.Uuid
+  /// Lower-cased; what people type to sign in.
+  username           String    @unique
+  /// Lower-cased; matches Azure DevOps assignees for "my work" views.
+  email              String?
+  displayName        String    @map("display_name")
+  jobTitle           String?   @map("job_title")
+  /// 'Admin' or 'Member'.
+  role               String
+  /// scrypt$N$r$p$salt$hash (base64).
+  passwordHash       String    @map("password_hash")
+  /// Set for new accounts and after a reset, so the person picks their own password.
+  mustChangePassword Boolean   @default(true) @map("must_change_password")
+  failedAttempts     Int       @default(0) @map("failed_attempts")
+  lockedUntil        DateTime? @map("locked_until")
+  lastLoginAt        DateTime? @map("last_login_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@map("user_account")
+}

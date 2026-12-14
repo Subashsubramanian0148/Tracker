@@ -108,6 +108,8 @@ export interface CurrentUser {
   email: string;
   jobTitle?: string;
   roles: Role[];
+  /** Password accounts: true until the person replaces the password an Admin gave them. */
+  mustChangePassword?: boolean;
 }
 
 export interface ProjectRef {
@@ -121,7 +123,80 @@ export interface MeResponse {
   csrfToken: string;
   /** Projects this user can see in Azure DevOps (intersected with synced projects). */
   projects: ProjectRef[];
-  authMode: 'entra' | 'dev';
+  authMode: AuthMode;
+}
+
+export type AuthMode = 'entra' | 'dev' | 'password';
+
+/** Public: tells the sign-in page which form to show. */
+export interface AuthModeResponse {
+  authMode: AuthMode;
+}
+
+// ---- Username + password accounts (AUTH_MODE=password) ----------------------------------
+
+export const ACCOUNT_ROLES = ['Admin', 'Member'] as const;
+export type AccountRole = (typeof ACCOUNT_ROLES)[number];
+
+const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(3, 'At least 3 characters')
+  .max(64)
+  .regex(/^[a-z0-9._@-]+$/, 'Letters, numbers and . _ @ - only');
+/** Long beats complex: 10+ characters, no other rules. */
+export const newPassword = z.string().min(10, 'At least 10 characters').max(200);
+
+export const passwordLoginBody = z.object({
+  username: z.string().trim().toLowerCase().min(1).max(64),
+  password: z.string().min(1).max(200),
+});
+export type PasswordLoginBody = z.infer<typeof passwordLoginBody>;
+
+export const changePasswordBody = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword,
+});
+export type ChangePasswordBody = z.infer<typeof changePasswordBody>;
+
+const optionalEmail = z
+  .union([z.literal(''), z.email().max(200)])
+  .optional()
+  .transform((v) => (v ? v.toLowerCase() : null));
+
+export const createAccountBody = z.object({
+  username,
+  displayName: z.string().trim().min(1).max(100),
+  email: optionalEmail,
+  jobTitle: z.string().trim().max(100).optional(),
+  role: z.enum(ACCOUNT_ROLES),
+  /** Temporary: the person must change it at first sign-in. */
+  password: newPassword,
+});
+export type CreateAccountBody = z.input<typeof createAccountBody>;
+
+export const updateAccountBody = z.object({
+  displayName: z.string().trim().min(1).max(100).optional(),
+  email: optionalEmail,
+  jobTitle: z.string().trim().max(100).optional(),
+  role: z.enum(ACCOUNT_ROLES).optional(),
+  /** Reset: a new temporary password; signs the person out everywhere. */
+  password: newPassword.optional(),
+});
+export type UpdateAccountBody = z.input<typeof updateAccountBody>;
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  email: string | null;
+  jobTitle: string | null;
+  role: AccountRole;
+  mustChangePassword: boolean;
+  locked: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
 }
 
 export interface LogoutResponse {

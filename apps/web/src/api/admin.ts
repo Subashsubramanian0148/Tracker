@@ -1,5 +1,8 @@
 import type {
   AuditEntry,
+  CreateAccountBody,
+  UpdateAccountBody,
+  UserAccount,
   DelayCategory,
   Paged,
   SyncRun,
@@ -75,5 +78,35 @@ export function useVerifyAudit() {
   return useMutation({
     mutationFn: () => api.get<AuditVerifyResult>('/admin/audit-logs/verify'),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.auditAll }),
+  });
+}
+
+// ---- Admin → Users (username + password accounts) ----
+
+export function useAccounts() {
+  return useQuery({
+    queryKey: qk.accounts,
+    queryFn: ({ signal }) => api.get<UserAccount[]>('/admin/users', undefined, signal),
+  });
+}
+
+export function useSaveAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (
+      v: { id: string; body: UpdateAccountBody } | { id?: undefined; body: CreateAccountBody },
+    ) =>
+      v.id
+        ? api.patch<UserAccount>(`/admin/users/${seg(v.id)}`, v.body)
+        : api.post<UserAccount>('/admin/users', v.body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.accounts }),
+  });
+}
+
+export function useDeleteAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete<void>(`/admin/users/${seg(id)}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.accounts }),
   });
 }

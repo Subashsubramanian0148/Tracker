@@ -9,6 +9,8 @@ export interface SessionUser {
   /** Shown under the name in the account menu; falls back to the email. */
   jobTitle?: string;
   roles: Role[];
+  /** Password accounts: must replace an Admin-set password before using the app. */
+  mustChangePassword?: boolean;
 }
 
 export interface PendingLogin {

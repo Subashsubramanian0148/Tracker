@@ -118,6 +118,12 @@ export const router = createBrowserRouter([
             children: [
               { index: true, element: <Navigate to="sync" replace /> },
               {
+                path: 'users',
+                lazy: async () => ({
+                  Component: (await import('../features/admin/UsersTab')).UsersTab,
+                }),
+              },
+              {
                 path: 'sync',
                 lazy: async () => ({
                   Component: (await import('../features/admin/SyncTab')).SyncTab,

@@ -46,7 +46,13 @@ const envSchema = z
      * membership often lists more or fewer people than actually do the work. Empty = everyone.
      */
     TEAMMATES: csv.default([]),
-    AUTH_MODE: z.enum(['entra', 'dev']).default('entra'),
+    /** password: username + password accounts (Admin → Users). entra: Microsoft sign-in. dev: local only. */
+    AUTH_MODE: z.enum(['password', 'entra', 'dev']).default('password'),
+    /**
+     * First sign-in only: while no account exists, a username listed in ADMIN_EMAILS can sign in
+     * with this password and becomes the first Admin (asked to change it at once).
+     */
+    INITIAL_ADMIN_PASSWORD: z.string().min(12).optional(),
     ENTRA_TENANT_ID: z.guid().optional(),
     ENTRA_CLIENT_ID: z.guid().optional(),
     ENTRA_CLIENT_SECRET: z.string().min(1).optional(),

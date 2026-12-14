@@ -4,14 +4,16 @@ import {
   ChevronDown,
   Columns3,
   House,
+  KeyRound,
   LayoutDashboard,
   ListTodo,
   LogOut,
   PanelLeft,
+  ShieldCheck,
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { useLogout } from '../api/auth';
 import { IconButton } from '../components/ui/Button';
@@ -20,7 +22,10 @@ import { Select } from '../components/ui/Select';
 import { Hint } from '../components/ui/Tooltip';
 import { CoreWordmark, LogoMark } from '../components/ui/icons';
 import { Avatar } from '../components/ui/Avatar';
-import { useMe } from '../lib/auth';
+import { isAdmin, useMe } from '../lib/auth';
+import { Modal } from '../components/ui/Modal';
+import { useToast } from '../components/ui/Toast';
+import { ChangePasswordForm } from '../features/auth/ChangePasswordForm';
 import { formatCompact } from '../lib/format';
 import { readPref } from '../lib/prefs';
 import { useMode } from './ModeSwitch';
@@ -250,15 +255,65 @@ function SideLink({
 }
 
 function UserRow({ collapsed }: { collapsed: boolean }) {
-  const { user } = useMe();
+  const { user, authMode } = useMe();
   const logout = useLogout();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [pwOpen, setPwOpen] = useState(false);
+  const item = 'flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-sidebar';
+  const passwordDialog = (
+    <Modal
+      open={pwOpen}
+      onClose={() => setPwOpen(false)}
+      title="Change password"
+      description="At least 10 characters. You stay signed in on this device."
+      size="sm"
+    >
+      {pwOpen ? (
+        <ChangePasswordForm
+          onDone={() => {
+            setPwOpen(false);
+            toast.success('Password changed');
+          }}
+        />
+      ) : null}
+    </Modal>
+  );
   const menu = (trigger: (props: Record<string, unknown>) => ReactNode) => (
     <Popover label="Account" role="menu" align="start" trigger={trigger}>
-      {() => (
+      {(close) => (
         <>
           <p className="truncate px-3 py-2 text-xs text-muted-foreground">
             {user.jobTitle ?? user.email}
           </p>
+          {isAdmin(user) ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                close();
+                navigate(authMode === 'password' ? '/admin/users' : '/admin/sync');
+              }}
+              className={item}
+            >
+              <ShieldCheck aria-hidden className="size-4" />
+              Admin
+            </button>
+          ) : null}
+          {authMode === 'password' ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                close();
+                setPwOpen(true);
+              }}
+              className={item}
+            >
+              <KeyRound aria-hidden className="size-4" />
+              Change password
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"
@@ -287,6 +342,7 @@ function UserRow({ collapsed }: { collapsed: boolean }) {
             <Avatar name={user.displayName} seed={user.id} size="md" />
           </button>
         ))}
+        {passwordDialog}
       </div>
     );
   }
@@ -306,6 +362,7 @@ function UserRow({ collapsed }: { collapsed: boolean }) {
           <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         </button>
       ))}
+      {passwordDialog}
     </div>
   );
 }

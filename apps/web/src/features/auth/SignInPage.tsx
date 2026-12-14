@@ -1,6 +1,8 @@
 import {
   ArrowRight,
   CircleCheck,
+  Eye,
+  EyeOff,
   Lock,
   Play,
   RefreshCw,
@@ -9,9 +11,10 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { CoreWordmark } from '../../components/ui/icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
-import { safeReturnTo } from '../../api/client';
+import { passwordLogin, useAuthMode } from '../../api/auth';
+import { navigation, safeReturnTo } from '../../api/client';
 
 // Sign-in page accent: the DesignFlow theme colour (orange), used in tints.
 const BRAND = 'var(--color-primary)';
@@ -315,12 +318,108 @@ function Notice({ kind, text }: { kind: NoticeKind; text: string }) {
   );
 }
 
-/** Public sign-in page: company accounts only, through Microsoft single sign-on. */
+/** Username + password, for accounts an Admin created in Admin → Users. */
+function PasswordForm({ returnTo }: { returnTo: string }) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!username.trim() || !password) {
+      setError('Enter your username and password.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await passwordLogin(username.trim(), password);
+      // Full navigation so the app starts fresh with the new session.
+      navigation.assign(returnTo);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
+      setBusy(false);
+    }
+  }
+
+  const input =
+    'h-11 w-full rounded-lg border border-[#F3D9C4] bg-white px-3.5 text-sm text-ink outline-none transition placeholder:text-ink-soft/60 focus:border-primary focus:ring-4 focus:ring-primary/15';
+  return (
+    <form
+      onSubmit={(e) => void onSubmit(e)}
+      noValidate
+      className="mt-8 flex flex-col gap-4 text-left"
+    >
+      <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+        Username
+        <input
+          autoFocus
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          className={input}
+          aria-invalid={error ? true : undefined}
+        />
+      </label>
+      <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+        Password
+        <span className="relative">
+          <input
+            type={show ? 'text' : 'password'}
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className={`${input} pr-11`}
+            aria-invalid={error ? true : undefined}
+          />
+          <button
+            type="button"
+            onClick={() => setShow((s) => !s)}
+            aria-label={show ? 'Hide password' : 'Show password'}
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-ink-soft hover:text-ink"
+          >
+            {show ? (
+              <EyeOff aria-hidden className="size-4" />
+            ) : (
+              <Eye aria-hidden className="size-4" />
+            )}
+          </button>
+        </span>
+      </label>
+      {error ? (
+        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+      <button
+        type="submit"
+        disabled={busy}
+        style={{ backgroundColor: BRAND }}
+        className="group mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-medium text-white shadow-[0_8px_20px_-8px_rgba(234,88,12,0.6)] transition hover:brightness-110 disabled:opacity-70"
+      >
+        {busy ? 'Logging in…' : 'Log in'}
+        {busy ? null : (
+          <ArrowRight
+            aria-hidden
+            className="size-4 transition-transform group-hover:translate-x-1"
+          />
+        )}
+      </button>
+    </form>
+  );
+}
+
+/** Public sign-in page: username + password (or Microsoft sign-in, or the local dev login). */
 export function SignInPage() {
   const [params] = useSearchParams();
   const returnTo = safeReturnTo(params.get('returnTo') ?? '/');
   const signedOut = params.has('signedOut');
   const href = `/api/auth/login?returnTo=${encodeURIComponent(returnTo)}`;
+  const mode = useAuthMode().data;
 
   return (
     <main
@@ -341,33 +440,44 @@ export function SignInPage() {
               {signedOut ? 'You are signed out' : 'Log in to CORE by DesignFlow'}
             </h1>
             <p className="mt-2 text-sm text-ink-soft">
-              Welcome back. Use your company Microsoft account.
+              {mode === 'entra'
+                ? 'Welcome back. Use your company Microsoft account.'
+                : 'Welcome back. Log in with the username your Admin gave you.'}
             </p>
 
-            <a
-              href={href}
-              style={{ backgroundColor: BRAND }}
-              className="group mt-8 flex h-11 w-full items-center justify-center gap-3 rounded-lg text-sm font-medium text-white shadow-[0_8px_20px_-8px_rgba(234,88,12,0.6)] transition hover:brightness-110"
-            >
-              <span className="flex size-6 items-center justify-center rounded bg-white">
-                <MicrosoftMark />
-              </span>
-              Continue with Microsoft
-              <ArrowRight
-                aria-hidden
-                className="size-4 transition-transform group-hover:translate-x-1"
-              />
-            </a>
+            {mode === 'password' ? <PasswordForm returnTo={returnTo} /> : null}
+            {mode === 'dev' ? (
+              <a
+                href={href}
+                style={{ backgroundColor: BRAND }}
+                className="mt-8 flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-medium text-white transition hover:brightness-110"
+              >
+                Continue (local development)
+                <ArrowRight aria-hidden className="size-4" />
+              </a>
+            ) : null}
+            {mode === 'entra' ? (
+              <a
+                href={href}
+                style={{ backgroundColor: BRAND }}
+                className="group mt-8 flex h-11 w-full items-center justify-center gap-3 rounded-lg text-sm font-medium text-white shadow-[0_8px_20px_-8px_rgba(234,88,12,0.6)] transition hover:brightness-110"
+              >
+                <span className="flex size-6 items-center justify-center rounded bg-white">
+                  <MicrosoftMark />
+                </span>
+                Continue with Microsoft
+                <ArrowRight
+                  aria-hidden
+                  className="size-4 transition-transform group-hover:translate-x-1"
+                />
+              </a>
+            ) : null}
 
-            <div className="my-6 flex items-center gap-3 text-[12px] text-muted-foreground uppercase">
-              <span className="h-px flex-1 bg-[#FDE3CC]" />
-              No password needed
-              <span className="h-px flex-1 bg-[#FDE3CC]" />
-            </div>
-
-            <p className="flex items-start gap-2 rounded-lg border border-[#FDE3CC] bg-[#FFF7ED] px-4 py-3 text-left text-xs leading-relaxed text-ink-soft">
+            <p className="mt-6 flex items-start gap-2 rounded-lg border border-[#FDE3CC] bg-[#FFF7ED] px-4 py-3 text-left text-xs leading-relaxed text-ink-soft">
               <ShieldCheck aria-hidden className="mt-1 size-4 shrink-0" style={{ color: BRAND }} />
-              Only @cspl.com work accounts can sign in. Guest and personal accounts are turned away.
+              {mode === 'entra'
+                ? 'Only @cspl.com work accounts can sign in. Guest and personal accounts are turned away.'
+                : 'No account yet, or forgot your password? Ask your Admin. Five wrong tries lock the account for 15 minutes.'}
             </p>
           </div>
 

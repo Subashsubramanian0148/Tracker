@@ -6,6 +6,7 @@ import { isAdmin, useMe } from '../../lib/auth';
 
 export function AdminLayout() {
   const me = useMe();
+  const passwords = me.authMode === 'password';
   if (!isAdmin(me.user))
     return <ForbiddenPage description="The Admin area is only available to Managers." />;
   return (
@@ -17,6 +18,7 @@ export function AdminLayout() {
         }
         tabsLabel="Admin sections"
         tabs={[
+          ...(passwords ? [{ to: '/admin/users', label: 'Users' }] : []),
           { to: '/admin/sync', label: 'Sync' },
           { to: '/admin/categories', label: 'Delay categories' },
           { to: '/admin/audit', label: 'Audit log' },

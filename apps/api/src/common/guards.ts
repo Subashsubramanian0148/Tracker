@@ -13,7 +13,7 @@ import type { Role } from '@ado-metrics/shared';
 import type { Request } from 'express';
 import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, AppConfig } from '../config/config';
-import { IS_PUBLIC, ROLES, SKIP_CSRF } from './decorators';
+import { ALLOW_PENDING_PASSWORD, IS_PUBLIC, ROLES, SKIP_CSRF } from './decorators';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,6 +53,16 @@ export class SessionAuthGuard implements CanActivate {
     if (Date.now() - authenticatedAt > maxAgeMs) {
       await new Promise<void>((resolve) => req.session.destroy(() => resolve()));
       throw new UnauthorizedException('Session expired');
+    }
+    // An Admin-set password is only good for replacing it.
+    if (
+      user.mustChangePassword &&
+      !this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PASSWORD, [
+        ctx.getHandler(),
+        ctx.getClass(),
+      ])
+    ) {
+      throw new ForbiddenException('Change your password first');
     }
     return true;
   }

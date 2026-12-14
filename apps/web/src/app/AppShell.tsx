@@ -4,6 +4,7 @@ import { Outlet, useMatch } from 'react-router';
 import { useMeQuery } from '../api/auth';
 import { useProjects, useRefreshOnSync } from '../api/projects';
 import { ErrorState } from '../components/ui/ErrorState';
+import { ForcedPasswordChange } from '../features/auth/ForcedPasswordChange';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/shadcn/sheet';
 import { MeProvider, useMe } from '../lib/auth';
@@ -26,7 +27,7 @@ export function AppRoot() {
   }
   return (
     <MeProvider value={me.data}>
-      <AppShell />
+      {me.data.user.mustChangePassword ? <ForcedPasswordChange /> : <AppShell />}
     </MeProvider>
   );
 }

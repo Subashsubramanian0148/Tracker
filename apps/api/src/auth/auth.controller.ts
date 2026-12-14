@@ -1,20 +1,34 @@
 import {
+  Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
+  HttpException,
+  HttpStatus,
   Inject,
   NotFoundException,
   Post,
   Query,
   Req,
   Res,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import type { MeResponse } from '@ado-metrics/shared';
+import {
+  changePasswordBody,
+  passwordLoginBody,
+  type AuthModeResponse,
+  type ChangePasswordBody,
+  type MeResponse,
+  type PasswordLoginBody,
+} from '@ado-metrics/shared';
 import type { Request, Response } from 'express';
 import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, AppConfig } from '../config/config';
-import { Public } from '../common/decorators';
+import { AllowPendingPassword, Public, SkipCsrf } from '../common/decorators';
+import { ZodPipe } from '../common/zod-validation.pipe';
+import { AccountsService } from './accounts.service';
 import type { SessionUser } from '../common/session.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService, randomToken, safeReturnTo, SignInError } from './auth.service';
@@ -23,11 +37,14 @@ import { PAGE_CSS } from './page-css';
 import { isManager } from '../common/guards';
 
 const AUTH_THROTTLE = { default: { limit: 20, ttl: 60_000 } };
+/** Password guesses per IP; accounts also lock after 5 wrong tries in a row. */
+const PASSWORD_THROTTLE = { default: { limit: 10, ttl: 60_000 } };
 
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly accounts: AccountsService,
     private readonly audit: AuditService,
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -42,6 +59,10 @@ export class AuthController {
     @Res() res: Response,
   ): Promise<void> {
     const target = safeReturnTo(returnTo);
+    if (this.config.AUTH_MODE === 'password') {
+      res.redirect(302, `/signin?returnTo=${encodeURIComponent(target)}`);
+      return;
+    }
     if (this.config.AUTH_MODE === 'dev') {
       res.redirect(302, `/api/auth/dev?returnTo=${encodeURIComponent(target)}`);
       return;
@@ -99,8 +120,86 @@ export class AuthController {
     }
   }
 
+  /** Which sign-in form the sign-in page shows. */
+  @Get('mode')
+  @Public()
+  mode(): AuthModeResponse {
+    return { authMode: this.config.AUTH_MODE };
+  }
+
+  @Post('password-login')
+  @Public()
+  @SkipCsrf()
+  @HttpCode(200)
+  @Throttle(PASSWORD_THROTTLE)
+  async passwordLogin(
+    @Body(new ZodPipe(passwordLoginBody)) body: PasswordLoginBody,
+    @Req() req: Request,
+  ): Promise<{ ok: true; mustChangePassword: boolean }> {
+    if (this.config.AUTH_MODE !== 'password') throw new NotFoundException();
+    // No session yet, so no CSRF token: the request must at least come from our own page.
+    const origin = req.get('origin');
+    if (
+      origin &&
+      origin !== this.config.publicOrigin &&
+      !this.config.ALLOWED_ORIGINS.includes(origin)
+    )
+      throw new ForbiddenException('Cross-origin request blocked');
+
+    const result = await this.accounts.login(body.username, body.password);
+    if ('failure' in result) {
+      await this.audit.record({
+        action: 'auth.login',
+        outcome: 'denied',
+        req,
+        details: { mode: 'password', reason: result.failure },
+      });
+      if (result.failure === 'locked')
+        throw new HttpException(
+          'Too many wrong passwords. Try again in 15 minutes, or ask an Admin to reset it.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      throw new UnauthorizedException('That username or password is not right');
+    }
+    const projects = await this.prisma.project.findMany({ select: { id: true } });
+    await this.establishSession(
+      req,
+      result.user,
+      projects.map((p) => p.id),
+    );
+    await this.audit.record({
+      action: 'auth.login',
+      outcome: 'success',
+      actor: result.user,
+      req,
+      details: { mode: 'password' },
+    });
+    return { ok: true, mustChangePassword: !!result.user.mustChangePassword };
+  }
+
+  @Post('password')
+  @HttpCode(200)
+  @AllowPendingPassword()
+  @Throttle(PASSWORD_THROTTLE)
+  async changePassword(
+    @Body(new ZodPipe(changePasswordBody)) body: ChangePasswordBody,
+    @Req() req: Request,
+  ): Promise<{ ok: true }> {
+    if (this.config.AUTH_MODE !== 'password') throw new NotFoundException();
+    const user = await this.accounts.changeOwnPassword(req.session.user!.id, body);
+    req.session.user = user;
+    await this.audit.record({
+      action: 'auth.password_change',
+      outcome: 'success',
+      actor: user,
+      req,
+    });
+    return { ok: true };
+  }
+
   @Post('logout')
   @HttpCode(200)
+  @AllowPendingPassword()
   async logout(@Req() req: Request, @Res() res: Response): Promise<void> {
     const user = req.session.user;
     await this.audit.record({ action: 'auth.logout', outcome: 'success', actor: user, req });
@@ -117,6 +216,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @AllowPendingPassword()
   async me(@Req() req: Request): Promise<MeResponse> {
     const user = req.session.user!;
     if (!req.session.csrfToken) req.session.csrfToken = randomToken();
